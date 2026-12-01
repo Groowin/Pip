@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="kk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Көз симуляторы</title>
+<style>
+:root{--bg:#eef1f4;--fg:#15181d;--mut:#586070;--line:#cdd3dc;--chip:#fff;--acc:#067a99;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1317;--fg:#e8edf2;--mut:#93a0b0;--line:#27303a;--chip:#18202a;--acc:#7fe8ff}}
+:root[data-theme="dark"]{--bg:#0f1317;--fg:#e8edf2;--mut:#93a0b0;--line:#27303a;--chip:#18202a;--acc:#7fe8ff}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+main{max-width:520px;margin:0 auto;padding:24px 18px 40px}
+h1{font-size:1.35rem;margin:0 0 6px;font-weight:650}
+p{margin:0 0 16px;color:var(--mut)}
+.dev{width:min(100%,420px);aspect-ratio:1;margin:8px auto 18px;border-radius:50%;background:#000;border:10px solid #8a949f;box-shadow:0 0 0 2px var(--line);overflow:hidden;touch-action:manipulation}
+canvas{width:100%;height:100%;display:block;cursor:pointer}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-bottom:14px}
+button{font:inherit;color:var(--fg);background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:8px 14px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.st{text-align:center;color:var(--fg);margin-bottom:14px}
+.note{font-size:.9rem;border-top:1px solid var(--line);padding-top:14px}
+</style>
+</head>
+<body>
+<main>
+<h1>Көз симуляторы</h1>
+<p>Платаның дөңгелек экраны қалай көрінетінінің браузердегі үлгісі. Экранды бас, тышқанды немесе саусағыңды жылжыт: көздер соңынан қарайды.</p>
+<div class="dev"><canvas id="c" aria-label="Дөңгелек экран үлгісі"></canvas></div>
+<div class="st" id="st">Күйі: қалыпты</div>
+<div class="row" id="btns"></div>
+<div class="row" id="ev"></div>
+<div class="row" id="th"></div>
+<div class="st">Көңіл-күй: <b id="mv">70</b>% · Заряд: <input id="bat" type="range" min="5" max="100" value="80" aria-label="Заряд"> <span id="bv">80</span>%</div>
+<p class="note">Платадағыдай басу: <b>ортасы</b> — сипау, <b>жоғарғы сол</b> — сағат, <b>төменгі сол</b> — түс, <b>төменгі ортасы</b> — минимал, <b>төменгі оң</b> — ойын. Нақты платада көздің бағытын қозғалыс датчигі (IMU) басқарады. Бұл үлгі платада емес, браузерде жұмыс істейді.</p>
+</main>
+<script>
+const C=document.getElementById('c'),x=C.getContext('2d'),R=466,dpr=Math.min(window.devicePixelRatio||1,2);
+C.width=C.height=R*dpr;x.scale(dpr,dpr);
+let ACC='#7fe8ff',PINK='#ff8fb1',MIN=false;
+const TH=[['Көгілдір','#7fe8ff','#ff8fb1'],['Жалбыз','#8dffc2','#ffb3a7'],['Янтарь','#ffc857','#ff9a8a'],['Қызғылт','#ff9ecb','#ffc2d6'],['Күлгін','#c3a6ff','#ff9ecb'],['Ақ','#f2f4f7','#d9dce2']];
+(()=>{const b=document.getElementById('th');
+ TH.forEach(([n,a,p])=>{const e=document.createElement('button');e.textContent=n;e.style.borderColor=a;e.onclick=()=>{ACC=a;PINK=p;};b.appendChild(e);});
+ const m=document.createElement('button');m.textContent='Минимал: өшірулі';m.onclick=()=>{MIN=!MIN;m.textContent='Минимал: '+(MIN?'қосылуы':'өшірулі');};b.appendChild(m);})();
+const M={
+ normal:{ew:80,eh:112,lid:0,tilt:0,arc:0,pu:.34,sm:.2,mo:0,bl:0,dz:0},
+ happy:{ew:80,eh:112,lid:0,tilt:0,arc:1,pu:.34,sm:.95,mo:.35,bl:.7,dz:0},
+ sleepy:{ew:80,eh:96,lid:.55,tilt:0,arc:0,pu:.3,sm:0,mo:0,bl:0,dz:0},
+ surprised:{ew:92,eh:132,lid:0,tilt:0,arc:0,pu:.16,sm:0,mo:1,bl:0,dz:0},
+ sad:{ew:80,eh:112,lid:.12,tilt:.55,arc:0,pu:.4,sm:-.8,mo:0,bl:0,dz:0},
+ dizzy:{ew:80,eh:112,lid:0,tilt:0,arc:0,pu:.3,sm:-.1,mo:.2,bl:0,dz:1},
+ yawn:{ew:80,eh:90,lid:.5,tilt:0,arc:0,pu:.3,sm:0,mo:1,bl:0,dz:0}
+};
+const NAMES={normal:'қалыпты',happy:'қуанышты',sleepy:'ұйқышыл',surprised:'таңғалған',sad:'мұңды',dizzy:'басы айналған',yawn:'есінеп тұр'};
+const BTN=[['normal','Қалыпты'],['happy','Қуанышты'],['sleepy','Ұйқышыл'],['surprised','Таңғалған'],['sad','Мұңды'],['dizzy','Шайқау']];
+let s=Object.assign({lx:0,ly:0},M.normal),t=Object.assign({},M.normal),look={x:0,y:0},mood='normal',until=0,
+ last=performance.now(),lastAct=last,nextBlink=last+2000,blinkT=-1,nextGlance=last+2500,ptr=false;
+let joy=70,yawnAt=last+14000,winkT=-1,clockUntil=0,notifUntil=0,bat=80,autoSad=false,autoLow=false;
+
+function setMood(m,ms){mood=m;t=Object.assign({},M[m]);until=ms?performance.now()+ms:0;lastAct=performance.now();
+ document.getElementById('st').textContent='Күйі: '+NAMES[m];}
+const box=document.getElementById('btns');
+BTN.forEach(([k,n])=>{const b=document.createElement('button');b.textContent=n;
+ b.onclick=()=>setMood(k,k==='sleepy'?0:(k==='dizzy'?2600:3500));box.appendChild(b);});
+
+function pet(){joy=Math.min(100,joy+15);setMood('happy',1800);}
+let thI=0;
+C.addEventListener('click',e=>{const r=C.getBoundingClientRect(),x0=(e.clientX-r.left)/r.width*R,y0=(e.clientY-r.top)/r.height*R,n=performance.now();lastAct=n;
+ if(game.on){if(y0>380&&x0>311)game.end=0;return;}
+ if(y0<110){if(x0<233)clockUntil=n+4000;return;}
+ if(y0>380){if(x0<155){thI=(thI+1)%TH.length;ACC=TH[thI][1];PINK=TH[thI][2];}
+  else if(x0<311){MIN=!MIN;document.getElementById('th').lastChild.textContent='Минимал: '+(MIN?'қосылуы':'өшірулі');}
+  else startGame();return;}
+ pet();});
+const EV=[['Сипау',pet],['Төңкеру',()=>{look.y=-1;setMood('surprised',1500);}],['Шапалақ',()=>setMood('surprised',1200)],['Хабарлама',()=>{look.x=.9;look.y=-.6;setMood('surprised',2200);notifUntil=performance.now()+2200;}],['Сағат',()=>{clockUntil=performance.now()+4000;}],['Көз қысу',()=>{winkT=performance.now();}],['Ойын',()=>startGame()]];
+const game={on:false,px:233,py:233,sx:0,sy:0,score:0,end:0};
+function spawn(){const a=Math.random()*6.283,r=40+Math.random()*130;game.sx=R/2+Math.cos(a)*r;game.sy=R/2+Math.sin(a)*r;}
+function startGame(){game.on=true;game.score=0;game.end=performance.now()+20000;game.px=game.py=R/2;look.x=look.y=0;spawn();}
+function drawGame(now,dt){
+ const k=Math.min(1,dt*6);game.px+=(R/2+look.x*170-game.px)*k;game.py+=(R/2+look.y*170-game.py)*k;
+ if(Math.hypot(game.px-game.sx,game.py-game.sy)<28){game.score++;spawn();}
+ const pu=1+.15*Math.sin(now/120);
+ x.save();x.shadowColor=ACC;x.shadowBlur=18;x.fillStyle=ACC;x.beginPath();x.arc(game.sx,game.sy,10*pu,0,7);x.fill();
+ x.lineWidth=7;x.strokeStyle=ACC;x.beginPath();x.arc(game.px,game.py,22,0,7);x.stroke();
+ x.shadowBlur=0;x.font='bold 40px system-ui,sans-serif';x.textAlign='center';x.fillText(game.score+' · '+Math.max(0,Math.ceil((game.end-now)/1000)),R/2,70);x.restore();
+ if(now>game.end){game.on=false;joy=Math.min(100,joy+game.score*3);setMood(game.score>=6?'happy':'sad',2600);}
+}
+const evb=document.getElementById('ev');
+EV.forEach(([n,f])=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{lastAct=performance.now();f();};evb.appendChild(b);});
+document.getElementById('bat').oninput=e=>{bat=+e.target.value;document.getElementById('bv').textContent=bat;};
+C.addEventListener('pointermove',e=>{const r=C.getBoundingClientRect();
+ look.x=Math.max(-1,Math.min(1,((e.clientX-r.left)/r.width-.5)*2.4));
+ look.y=Math.max(-1,Math.min(1,((e.clientY-r.top)/r.height-.5)*2.4));ptr=true;lastAct=performance.now();});
+C.addEventListener('pointerleave',()=>{ptr=false;});
+
+function rr(px,py,w,h,r){x.beginPath();x.moveTo(px+r,py);x.arcTo(px+w,py,px+w,py+h,r);x.arcTo(px+w,py+h,px,py+h,r);
+ x.arcTo(px,py+h,px,py,r);x.arcTo(px,py,px+w,py,r);x.closePath();}
+
+function eye(cx,cy,side,blink,time){
+ const w=s.ew,h=Math.max(6,s.eh*blink),a=s.arc,d=s.dz,na=(1-a)*(1-d);
+ x.save();x.translate(cx,cy);
+ if(na>.01){
+  x.save();x.globalAlpha=na;x.fillStyle=ACC;x.shadowColor=ACC;x.shadowBlur=26;
+  rr(-w/2,-h/2,w,h,Math.min(w,h)*.46);x.fill();x.shadowBlur=0;
+  rr(-w/2,-h/2,w,h,Math.min(w,h)*.46);x.clip();
+  const pr=w*s.pu;if(!MIN){x.fillStyle='#03141b';x.beginPath();
+  x.ellipse(s.lx*16,s.ly*16+4,pr*.9,pr*1.08,0,0,7);x.fill();}
+  x.fillStyle='#000';x.beginPath();
+  const W=w/2+3,lb=-h/2+h*s.lid,yl=lb+(side<0?s.tilt*h*.5:0),yr=lb+(side>0?s.tilt*h*.5:0);
+  x.moveTo(-W,-h/2-3);x.lineTo(W,-h/2-3);x.lineTo(W,yr);x.lineTo(-W,yl);x.closePath();x.fill();
+  x.restore();
+ }
+ if(a>.01&&d<.99){x.save();x.globalAlpha=a*(1-d);x.strokeStyle=ACC;x.shadowColor=ACC;x.shadowBlur=22;
+  x.lineWidth=20;x.lineCap='round';x.beginPath();x.arc(0,20,w*.5,Math.PI*1.12,Math.PI*1.88);x.stroke();x.restore();}
+ if(d>.01){x.save();x.globalAlpha=d;x.strokeStyle=ACC;x.shadowColor=ACC;x.shadowBlur=14;x.lineWidth=6;x.lineCap='round';
+  x.beginPath();for(let th=0;th<12.6;th+=.15){const r=th*4.3,ang=th+time*7*side;
+   const px=r*Math.cos(ang),py=r*Math.sin(ang);th===0?x.moveTo(px,py):x.lineTo(px,py);}x.stroke();x.restore();}
+ x.restore();
+}
+
+function frame(now){
+ const dt=Math.min(.05,(now-last)/1000);last=now;const time=now/1000;
+ if(until&&now>until)setMood('normal',0);
+ joy=Math.max(0,joy-dt*.6);document.getElementById('mv').textContent=Math.round(joy);
+ if(mood==='normal'&&joy<25){setMood('sad',0);autoSad=true;}
+ if(autoSad&&mood==='sad'&&joy>=25){autoSad=false;setMood('normal',0);}
+ if(mood!=='sad')autoSad=false;
+ if(mood==='normal'&&bat<20){setMood('sleepy',0);autoLow=true;}
+ if(autoLow&&bat>=20){autoLow=false;setMood('happy',2000);}
+ if(mood==='normal'&&now>yawnAt&&now-lastAct>8000){setMood('yawn',1800);yawnAt=now+14000+Math.random()*8000;}
+ if(mood==='normal'&&now-lastAct>15000)setMood('sleepy',0);
+ if(!ptr&&!game.on&&now>nextGlance){look.x=mood==='sleepy'?0:(Math.random()*2-1)*.8;look.y=mood==='sleepy'?.3:(Math.random()*2-1)*.5;nextGlance=now+2000+Math.random()*2500;}
+ if(blinkT<0&&now>nextBlink){blinkT=now;nextBlink=now+2500+Math.random()*3200;}
+ let blink=1;if(blinkT>=0){const p=(now-blinkT)/180;if(p>=1)blinkT=-1;else blink=1-.92*Math.sin(p*Math.PI);}
+ const k=1-Math.exp(-dt*9);
+ for(const key in M.normal)s[key]+=(t[key]-s[key])*k;
+ s.lx+=(look.x-s.lx)*k*.6;s.ly+=(look.y-s.ly)*k*.6;
+ x.clearRect(0,0,R,R);x.fillStyle='#000';x.fillRect(0,0,R,R);
+ if(game.on){drawGame(now,dt);requestAnimationFrame(frame);return;}
+ const gl=x.createRadialGradient(R/2,R/2-34,10,R/2,R/2-34,200);gl.addColorStop(0,ACC+(MIN?'38':'26'));gl.addColorStop(1,ACC+'00');x.fillStyle=gl;x.fillRect(0,0,R,R);
+ x.save();x.strokeStyle=ACC;x.globalAlpha=.4;x.lineWidth=5;x.lineCap='round';x.beginPath();x.arc(R/2,R/2,214,-Math.PI/2,-Math.PI/2+Math.PI*2*Math.max(.01,joy/100));x.stroke();x.restore();
+ x.save();
+ if(s.dz>.05)x.translate(Math.sin(time*9)*6*s.dz,0);
+ const ox=s.lx*14,oy=s.ly*10;
+ let wk=1;if(winkT>=0){const p=(now-winkT)/400;if(p>=1)winkT=-1;else wk=1-.92*Math.sin(p*Math.PI);}
+ eye(R/2-96+ox,R/2-34+oy,-1,blink,time);eye(R/2+96+ox,R/2-34+oy,1,Math.min(blink,wk),time);
+ if(s.bl>.02&&!MIN){x.globalAlpha=s.bl*.55;x.fillStyle=PINK;
+  x.beginPath();x.ellipse(R/2-150+ox,R/2+66,26,14,0,0,7);x.fill();
+  x.beginPath();x.ellipse(R/2+150+ox,R/2+66,26,14,0,0,7);x.fill();x.globalAlpha=1;}
+ x.translate(R/2+ox*.6,R/2+112);
+ x.strokeStyle=ACC;x.shadowColor=ACC;x.shadowBlur=14;x.lineWidth=8;x.lineCap='round';
+ const op=Math.max(0,Math.min(1,(s.mo-.5)*2));
+ x.globalAlpha=MIN?0:1-op;x.beginPath();x.moveTo(-36,0);x.quadraticCurveTo(0,s.sm*38+4,36,0);x.stroke();
+ if(op>.02){x.globalAlpha=op;x.fillStyle='#03141b';x.beginPath();
+  x.ellipse(0,10,10+s.mo*10,s.mo*22,0,0,7);x.fill();x.lineWidth=5;x.stroke();}
+ x.globalAlpha=1;
+ x.restore();
+ if(clockUntil>now){const d=new Date(),p2=n=>String(n).padStart(2,'0');x.fillStyle='#000';x.fillRect(R/2-120,318,240,70);
+  x.fillStyle=ACC;x.shadowColor=ACC;x.shadowBlur=16;x.font='bold 58px system-ui,sans-serif';x.textAlign='center';x.fillText(p2(d.getHours())+':'+p2(d.getMinutes()),R/2,372);x.shadowBlur=0;}
+ if(notifUntil>now){x.fillStyle=ACC;x.shadowColor=ACC;x.shadowBlur=16;x.font='bold 54px system-ui,sans-serif';x.textAlign='center';x.fillText('!',R/2+170,120);x.shadowBlur=0;}
+ requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,168 @@
+// Face.h - кейіпкердің беті: көздер, эмоциялар, жыпылықтау, жарық дақ (glow).
+// Платаға тәуелсіз: тек Arduino_GFX-тің сызу функцияларын қолданады.
+#pragma once
+#include <stdint.h>
+#include <stdlib.h>
+#include <math.h>
+#ifndef FACE_HOST_TEST
+#include "Arduino_GFX_Library.h"
+#endif
+
+static inline uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
+  return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
+}
+// RGB565 түсін f есе күңгірттеу (0..1). AMOLED-та қара = өшіп тұрған пиксель.
+static inline uint16_t dim565(uint16_t c, float f) {
+  uint16_t r = (uint16_t)(((c >> 11) & 31) * f);
+  uint16_t g = (uint16_t)(((c >> 5) & 63) * f);
+  uint16_t b = (uint16_t)((c & 31) * f);
+  return (r << 11) | (g << 5) | b;
+}
+
+enum Mood : uint8_t { M_NORMAL, M_HAPPY, M_SLEEPY, M_SURPRISED, M_SAD, M_DIZZY, M_YAWN, M_COUNT };
+
+// ew/eh: көз өлшемі, lid: қабақ жабуы, tilt: қабақ еңкіштігі, arc: ^ көз,
+// pu: қарашық өлшемі, sm: күлкі (+) немесе мұң (-), mo: ауыз ашылуы,
+// bl: беттің қызаруы, dz: айналған көз (спираль)
+struct FaceParams { float ew, eh, lid, tilt, arc, pu, sm, mo, bl, dz; };
+
+static const FaceParams MOODS[M_COUNT] = {
+  {80, 112, 0,   0,   0, .34,  .2,  0,   0,  0},  // NORMAL
+  {80, 112, 0,   0,   1, .34,  .95, .35, .7, 0},  // HAPPY
+  {80,  96, .55, 0,   0, .30,  0,   0,   0,  0},  // SLEEPY
+  {92, 132, 0,   0,   0, .16,  0,   1,   0,  0},  // SURPRISED
+  {80, 112, .12, .55, 0, .40, -.8,  0,   0,  0},  // SAD
+  {80, 112, 0,   0,   0, .30, -.1,  .2,  0,  1},  // DIZZY
+  {80,  90, .5,  0,   0, .30,  0,   1,   0,  0},  // YAWN
+};
+
+class Face {
+ public:
+  uint16_t colAcc = rgb565(127, 232, 255);    // көздің түсі
+  uint16_t colBlush = rgb565(255, 143, 177);  // беттің қызаруы
+  bool minimal = false;                       // минимал: қарашықсыз, ауызсыз
+  bool glow = true;                           // көздің айналасындағы жұмсақ жарық
+
+  void begin(uint32_t now) {
+    cur = tgt = MOODS[M_NORMAL];
+    last = now;
+    nextBlink = now + 2000;
+    nextGlance = now + 2500;
+  }
+  void setMood(Mood m, uint32_t ms, uint32_t now) {
+    mood = m; tgt = MOODS[m]; until = ms ? now + ms : 0;
+  }
+  Mood getMood() const { return mood; }
+  void look(float x, float y) { tlx = clampf(x); tly = clampf(y); }
+  void allowGlance(bool on) { glance = on; }
+  void wink(uint32_t now) { winkT = now; }
+
+  void update(uint32_t now) {
+    float dt = (now - last) / 1000.0f;
+    if (dt > 0.05f) dt = 0.05f;
+    last = now;
+    if (until && now > until) setMood(M_NORMAL, 0, now);
+
+    if (glance && now > nextGlance) {
+      tlx = ((rand() % 2000) / 1000.0f - 1.0f) * 0.8f;
+      tly = ((rand() % 2000) / 1000.0f - 1.0f) * 0.5f;
+      nextGlance = now + 2000 + rand() % 2500;
+    }
+    if (blinkT == 0 && now > nextBlink) { blinkT = now; nextBlink = now + 2500 + rand() % 3200; }
+    blink = 1.0f;
+    if (blinkT) {
+      float p = (now - blinkT) / 180.0f;
+      if (p >= 1.0f) blinkT = 0; else blink = 1.0f - 0.92f * sinf(p * 3.14159f);
+    }
+    wk = 1.0f;
+    if (winkT) {
+      float p = (now - winkT) / 400.0f;
+      if (p >= 1.0f) winkT = 0; else wk = 1.0f - 0.92f * sinf(p * 3.14159f);
+    }
+    float k = 1.0f - expf(-dt * 9.0f);
+    float *c = (float *)&cur;
+    const float *t = (const float *)&tgt;
+    for (int i = 0; i < 10; i++) c[i] += (t[i] - c[i]) * k;
+    lx += (tlx - lx) * k * 0.6f;
+    ly += (tly - ly) * k * 0.6f;
+    timeS = now / 1000.0f;
+  }
+
+  // g - сызатын кенеп; (cx0, cy0) - кенептің экрандағы сол жоғарғы бұрышы.
+  // Экран ортасы (233,233).
+  void draw(Arduino_GFX *g, int16_t cx0, int16_t cy0) {
+    const float ox = lx * 8, oy = ly * 10;
+    const int ey = 233 - 34 + (int)oy - cy0;
+    drawEye(g, 233 - 90 + (int)ox - cx0, ey, -1, blink);
+    drawEye(g, 233 + 90 + (int)ox - cx0, ey, +1, blink < wk ? blink : wk);
+    const int mx = 233 + (int)(ox * 0.6f) - cx0, my = 233 + 112 - cy0;
+    if (cur.bl > 0.3f && !minimal) {
+      uint16_t bc = dim565(colBlush, 0.55f * cur.bl);
+      g->fillEllipse(233 - 120 + (int)ox - cx0, 233 + 66 - cy0, 26, 14, bc);
+      g->fillEllipse(233 + 120 + (int)ox - cx0, 233 + 66 - cy0, 26, 14, bc);
+    }
+    float op = (cur.mo - 0.5f) * 2.0f;
+    if (op < 0) op = 0;
+    if (op > 1) op = 1;
+    if (op > 0.25f) {  // дөңгелек ашық ауыз (таңғалу, есінеу)
+      int rx = 10 + (int)(cur.mo * 10), ry = (int)(cur.mo * 22);
+      g->fillEllipse(mx, my + 10, rx, ry, colAcc);
+      g->fillEllipse(mx, my + 10, rx - 4, ry - 4, 0);
+    } else if (!minimal) {  // күлкі немесе мұң сызығы
+      float cy = cur.sm * 38 + 4;
+      for (int i = 0; i <= 28; i++) {
+        float t = i / 28.0f, u = 1 - t;
+        float px = u * u * -36 + t * t * 36;
+        float py = 2 * u * t * cy;
+        g->fillCircle(mx + (int)px, my + (int)py, 4, colAcc);
+      }
+    }
+  }
+
+ private:
+  FaceParams cur, tgt;
+  Mood mood = M_NORMAL;
+  uint32_t until = 0, last = 0, nextBlink = 0, nextGlance = 0, blinkT = 0, winkT = 0;
+  float lx = 0, ly = 0, tlx = 0, tly = 0, blink = 1, wk = 1, timeS = 0;
+  bool glance = true;
+
+  static float clampf(float v) { return v < -1 ? -1 : (v > 1 ? 1 : v); }
+
+  void drawEye(Arduino_GFX *g, int cx, int cy, int side, float bl) {
+    int w = (int)cur.ew, h = (int)(cur.eh * bl);
+    if (h < 6) h = 6;
+    if (cur.dz > 0.5f) {  // айналған көз: спираль
+      for (float th = 0; th < 11.0f; th += 0.12f) {
+        float r = th * 4.3f, a = th + timeS * 7 * side;
+        g->fillCircle(cx + (int)(r * cosf(a)), cy + (int)(r * sinf(a)), 3, colAcc);
+      }
+      return;
+    }
+    if (cur.arc > 0.5f) {  // қуанышты ^ көз
+      for (int a = 205; a <= 335; a += 5) {
+        float rad = a * 3.14159f / 180.0f;
+        g->fillCircle(cx + (int)(w * 0.5f * cosf(rad)), cy + 20 + (int)(w * 0.5f * sinf(rad)), 10, colAcc);
+      }
+      return;
+    }
+    int rr = (int)((w < h ? w : h) * 0.46f);
+    if (glow) {  // жұмсақ жарық: екі күңгірт үлкейтілген қабат
+      float f1 = minimal ? 0.16f : 0.10f, f2 = minimal ? 0.32f : 0.22f;
+      g->fillRoundRect(cx - w / 2 - 10, cy - h / 2 - 10, w + 20, h + 20, rr + 10, dim565(colAcc, f1));
+      g->fillRoundRect(cx - w / 2 - 5, cy - h / 2 - 5, w + 10, h + 10, rr + 5, dim565(colAcc, f2));
+    }
+    g->fillRoundRect(cx - w / 2, cy - h / 2, w, h, rr, colAcc);
+    if (!minimal) {
+      int prx = (int)(w * cur.pu * 0.9f), pry = (int)(w * cur.pu * 1.08f);
+      g->fillEllipse(cx + (int)(lx * 16), cy + (int)(ly * 16) + 4, prx, pry, 0);
+    }
+    if (cur.lid > 0.02f || cur.tilt > 0.02f) {  // қабақ: қара төртбұрыш
+      int x0 = cx - w / 2 - 3, x1 = cx + w / 2 + 3, yt = cy - h / 2 - 12;
+      int lb = cy - h / 2 + (int)(h * cur.lid);
+      int yl = lb + (side < 0 ? (int)(cur.tilt * h * 0.5f) : 0);
+      int yr = lb + (side > 0 ? (int)(cur.tilt * h * 0.5f) : 0);
+      g->fillTriangle(x0 - 10, yt, x1 + 10, yt, x1 + 10, yr, 0);
+      g->fillTriangle(x0 - 10, yt, x1 + 10, yr, x0 - 10, yl, 0);
+    }
+  }
+};
