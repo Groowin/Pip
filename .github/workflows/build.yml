@@ -1,0 +1,49 @@
+name: build-firmware
+on:
+  push:
+    branches: [step1-link, main]
+    paths: ['src/**', '.github/workflows/build.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: ESP32 core 3.3.11
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@3.3.11
+      - name: Waveshare libraries
+        run: git clone --depth 1 https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C ws
+      - name: Compile
+        run: |
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32s3:FlashSize=32M,PartitionScheme=app5M_fat24M_32MB,PSRAM=opi,CDCOnBoot=cdc \
+            --libraries ws/examples/arduino/libraries \
+            --output-dir out src/EyePet
+      - name: Collect binaries
+        run: |
+          mkdir -p bins
+          cp out/EyePet.ino.bootloader.bin bins/bootloader.bin
+          cp out/EyePet.ino.partitions.bin bins/partitions.bin
+          cp out/EyePet.ino.bin bins/EyePet.bin
+          cp "$HOME/.arduino15/packages/esp32/hardware/esp32/3.3.11/tools/partitions/boot_app0.bin" bins/boot_app0.bin
+          ls -l bins
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: bins/
+      - name: Commit binaries to firmware/
+        run: |
+          VER=$(grep -o '#define FW_VERSION  "[^"]*"' src/EyePet/EyePet.ino | cut -d'"' -f2)
+          cp bins/*.bin firmware/
+          sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"$VER\"/" firmware/manifest.json
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          git add firmware
+          git diff --cached --quiet || (git commit -m "CI: firmware $VER [skip ci]" && git push)
