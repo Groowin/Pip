@@ -118,6 +118,11 @@ uint32_t lastFrame = 0, lastLog = 0, frames = 0, lastBrain = 0, lastGame = 0, cl
 uint8_t curBright = BRIGHT_NORMAL;
 float bx = 0, by = 0;               // еңкейту базалық деңгейі (баяу бейімделеді)
 bool bSeeded = false;
+// ауа райы (телефоннан келеді; drawClock қолданады, сондықтан осы жерде)
+bool wxKnown = false, wxFx = true;
+int wxCode = 0, wxTemp = 0;
+uint8_t wxKind = 0;                 // 0 ашық, 1 бұлтты, 2 жаңбыр, 3 қар, 4 тұман
+uint32_t wxAt = 0;
 
 // ---------- ойын ----------
 bool gameOn = false;
@@ -255,11 +260,6 @@ uint32_t timeSyncAt = 0;            // millis(): соңғы сәтті уақы�
 // Wi-Fi: SSID/құпия сөз NVS жадында сақталады (репозиторийде емес). Сәтті болса NTP-мен уақыт алып, Wi-Fi өшеді.
 volatile uint8_t wifiState = 0;     // 0 бос, 1 жүріп жатыр, 2 сәтті, 3 қате
 uint32_t wifiNextAt = 0;            // 0 = жоспарланбаған
-// ауа райы (телефоннан келеді)
-bool wxKnown = false, wxFx = true;
-int wxCode = 0, wxTemp = 0;
-uint8_t wxKind = 0;                 // 0 ашық, 1 бұлтты, 2 жаңбыр, 3 қар, 4 тұман
-uint32_t wxAt = 0;
 // хабарлама белгісі
 uint8_t notifN = 0;
 uint32_t notifAt = 0;

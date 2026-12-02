@@ -27,7 +27,6 @@ class Link : public BLEServerCallbacks, public BLECharacteristicCallbacks {
   void begin(const char *name) {
     if (!inited) {
       BLEDevice::init(name);
-      BLEDevice::setMTU(185);
       server = BLEDevice::createServer();
       server->setCallbacks(this);
       BLEService *svc = server->createService(LINK_SVC);
@@ -81,15 +80,11 @@ class Link : public BLEServerCallbacks, public BLECharacteristicCallbacks {
   }
 
   // ---- BLE callbacks (BLE тапсырмасында орындалады) ----
-  void onConnect(BLEServer *) override { connected = true; chunk = 20; }
+  void onConnect(BLEServer *) override { connected = true; }
   void onDisconnect(BLEServer *) override {
     connected = false;
     acc = ""; drop = false;
     if (up) BLEDevice::startAdvertising();
-  }
-  void onMtuChanged(BLEServer *, esp_ble_gatts_cb_param_t *param) override {
-    int m = (int)param->mtu.mtu - 3;
-    if (m > 20 && m < 400) chunk = (size_t)m;
   }
   void onWrite(BLECharacteristic *c) override {
     String v = c->getValue();
@@ -100,7 +95,7 @@ class Link : public BLEServerCallbacks, public BLECharacteristicCallbacks {
   bool inited = false;
   BLEServer *server = nullptr;
   BLECharacteristic *tx = nullptr;
-  volatile size_t chunk = 20;
+  static const size_t chunk = 20;   // әр MTU-да жұмыс істейтін notify өлшемі
   String acc;                      // жиналып жатқан жол
   bool drop = false;               // тым ұзын жолдың қалғанын \n-ге дейін тастау
   String q[LINK_QN];
