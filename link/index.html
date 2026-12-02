@@ -97,6 +97,13 @@
         <option value="60" selected>1 мин</option><option value="300">5 мин</option><option value="0">сөнбейді</option>
       </select>
     </div>
+    <div class="row">
+      <label for="sAod">Түнгі сағат:</label>
+      <select id="sAod" disabled>
+        <option value="2" selected>зарядта тұрғанда</option><option value="1">әрқашан</option><option value="0">өшірулі</option>
+      </select>
+    </div>
+    <p class="hint">Экран сөнетін уақыт келгенде, оның орнына өте күңгірт сағат көрсетіледі. Уақыт синхрондалған болуы керек. Экранды бассаң, Pip оянады.</p>
   </section>
 
   <section>
@@ -122,7 +129,7 @@ const RXC = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";   // телефон -> Pip
 const TXC = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";   // Pip -> телефон (notify)
 const $ = (id) => document.getElementById(id);
 const CTRL = ["btnTime","btnWx","btnFxOn","btnFxOff","btnBleOff","btnWifiOn","btnWifiOff","btnRadio",
-              "btnWifiSave","btnWifiSync","btnWifiForget","sOff","btnN3","btnN0","btnHello","btnDisc"];
+              "btnWifiSave","btnWifiSync","btnWifiForget","sOff","sAod","btnN3","btnN0","btnHello","btnDisc"];
 let dev = null, rx = null, tx = null, queue = Promise.resolve(), inbuf = "";
 
 function log(msg, cls) {
@@ -241,6 +248,7 @@ $("btnWifiSave").onclick = async () => {
 $("btnWifiSync").onclick = () => send("wifisync");
 $("btnWifiForget").onclick = () => send("wififorget");
 $("sOff").onchange = () => send("set screenoff " + $("sOff").value);
+$("sAod").onchange = () => send("set aod " + $("sAod").value);
 $("btnN3").onclick = () => send("notif 3");
 $("btnN0").onclick = () => send("notif 0");
 $("btnHello").onclick = () => send("hello");

@@ -65,3 +65,7 @@ Tools: ESP32S3 Dev Module, Flash Size 32MB, Partition Scheme `32M Flash (4.8MB A
 - `ENABLE_LINK 1` (әдепкі). `ENABLE_PC_CONTROL` пен бірге қоспа, екеуі бір BLE стегін қолданады.
 
 Жаңа командалар: `time EPOCH OFFSETMIN`, `radio`, `set ble 0|1`, `set wifi 0|1`, `wifiset HEXSSID HEXPASS`, `wififorget`, `wifisync`, `weather WMOCODE TEMP`, `set wxfx 0|1`, `notif N`.
+
+## 1.3.0-dev: дизайн
+- Сағат жаңа жұмсақ сызықты сандармен (`Stroke.h`) сызылады, стандартты пиксельдік қаріптің орнына.
+- Түнгі сағат (AOD): экран сөнетін кезде өте күңгірт сағат қалады (`set aod 0|1|2`, әдепкі 2 = тек зарядта тұрғанда). Минут сайын 1 рет сызылады, экран күймеуі үшін орны азғантай ауысып отырады. Уақыт телефоннан/NTP-ден расталған болуы керек.

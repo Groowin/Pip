@@ -31,6 +31,7 @@
 #include <stdarg.h>
 #include "Face.h"
 #include "LinkUtil.h"
+#include "Stroke.h"
 
 // ================= БАПТАУЛАР =================
 #define BRIGHT_NORMAL   120      // экран жарықтығы 0..255 (азырақ = аккумулятор ұзағырақ)
@@ -57,7 +58,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "1.2.0-dev"
+#define FW_VERSION  "1.3.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -232,14 +233,9 @@ void drawClock() {
   time_t n = time(nullptr);
   struct tm t;
   localtime_r(&n, &t);
-  char b[8];
-  snprintf(b, sizeof(b), "%02d:%02d", t.tm_hour, t.tm_min);
   int my = 233 + 112 - CANVAS_Y;
-  canvas->fillRect(30, my - 34, CANVAS_W - 60, 68, 0);
-  canvas->setTextColor(face.colAcc);
-  canvas->setTextSize(6);
-  canvas->setCursor((CANVAS_W - 5 * 36) / 2, my - 24);
-  canvas->print(b);
+  canvas->fillRect(30, my - 38, CANVAS_W - 60, 76, 0);
+  strokeTime(canvas, CANVAS_W / 2, my, 36, 64, 5, face.colAcc, t.tm_hour, t.tm_min);
   if (wxKnown) {                                       // температура (телефоннан келген соңғы мән)
     char w[12];
     snprintf(w, sizeof(w), "%d C", wxTemp);
@@ -415,6 +411,7 @@ void drawHud(uint32_t now) {
 //   set ble 0|1      -> Bluetooth қосу/өшіру (жадта сақталады); set wifi 0|1 -> Wi-Fi уақыт синхроны
 //   wifiset HEXSSID HEXPASS -> Wi-Fi деректері (UTF-8 HEX, бос құпия сөз "-"); wififorget; wifisync
 //   weather WMOCODE TEMP -> ауа райы (жаңбыр/қар бөлшектері, сағат кезінде температура); set wxfx 0|1
+//   set aod 0|1|2    -> түнгі сағат (экран күңгірт сағат көрсетеді): 0 өшірулі, 1 әрқашан, 2 тек зарядта
 //   notif N          -> хабарлама саны (0..99), артса, Pip таңғалады
 static int hexVal(char c) {
   if (c >= '0' && c <= '9') return c - '0';
@@ -444,6 +441,10 @@ void drawName() {
 #define QR_MAXN 41
 uint16_t screenOffS = 60;          // экран өздігінен сөну таймері (секунд), 0 = өшпейді
 bool screenOn = true;
+uint8_t aodMode = 2;               // түнгі сағат: 0 өшірулі, 1 әрқашан, 2 тек зарядталып тұрғанда
+bool aodOn = false;
+int aodMin = -1;                   // соңғы салынған минут
+#define AOD_BRIGHT 10              // AMOLED-та өте күңгірт: қуат аз кетеді
 uint8_t stR = 127, stG = 232, stB = 255, stE = 0, stA = 0;   // Studio: түс, көз пішіні, аксессуар
 bool styleSet = false;
 uint8_t qrN = 0, qrBits[(QR_MAXN * QR_MAXN + 7) / 8];        // QR модульдері, жолдар бойынша, ең үлкен бит бірінші
@@ -458,6 +459,7 @@ void applyStyle() {
 }
 void loadSettings() {
   screenOffS = prefs.getUShort("soff", 60);
+  aodMode = prefs.getUChar("aod", 2) % 3;
   focusTotal = prefs.getUInt("ftot", 0);
   styleSet = prefs.getUChar("ss", 0) == 1;
   if (styleSet) {
@@ -473,13 +475,42 @@ void loadSettings() {
   if (qrN < 1 || qrN > QR_MAXN || prefs.getBytesLength("qb") != nb) qrN = 0;
   else prefs.getBytes("qb", qrBits, nb);
 }
+bool aodWanted() {
+  if (!timeSyncAt) return false;                       // уақыт расталмаса, қате сағат көрсетпейміз
+  return aodMode == 1 || (aodMode == 2 && charging);
+}
+void aodEnter() {
+  aodOn = true;
+  aodMin = -1;
+  gfx->fillScreen(0);                                  // сақина мен барлығын тазалау
+  gfx->setBrightness(AOD_BRIGHT);
+}
+void aodTick() {
+  time_t n = time(nullptr);
+  struct tm t;
+  localtime_r(&n, &t);
+  int key = t.tm_hour * 60 + t.tm_min;
+  if (key == aodMin) return;
+  aodMin = key;
+  int sx = ((key * 7) % 13) - 6, sy = ((key * 5) % 11) - 5;   // пиксельдік жылжу: экран күймеуі үшін
+  canvas->fillScreen(0);
+  strokeTime(canvas, CANVAS_W / 2 + sx, CANVAS_H / 2 + sy, 56, 104, 8, dim565(face.colAcc, 0.5f), t.tm_hour, t.tm_min);
+  canvas->flush();
+}
 void screenSleep() {
+  aodOn = false;
   if (!screenOn) return;
   screenOn = false;
   gfx->displayOff();
 }
 void screenWake(uint32_t now) {
   lastAct = now;
+  if (aodOn) {                                         // түнгі сағаттан ояну
+    aodOn = false;
+    gfx->setBrightness(curBright);
+    drawRing(true);
+    return;
+  }
   if (screenOn) return;
   screenOn = true;
   gfx->displayOn();
@@ -653,6 +684,10 @@ void handleLine(String line, uint32_t now) {
     }
     wxCode = code; wxTemp = t; wxKind = wxKindFromCode(code); wxKnown = true; wxAt = now;
     reply.println("OK weather");
+  } else if (line == "set aod 0" || line == "set aod 1" || line == "set aod 2") {
+    aodMode = (uint8_t)(line.charAt(8) - '0');
+    prefs.putUChar("aod", aodMode);
+    reply.printf("OK aod %d\n", (int)aodMode);
   } else if (line == "set wxfx 0" || line == "set wxfx 1") {
     wxFx = line.endsWith("1");
     prefs.putBool("wxfx", wxFx);
@@ -807,7 +842,10 @@ void brain(uint32_t now) {
   lastBrain = now;
   joy = max(0.0f, joy - JOY_DECAY_S * dt);
   if (faceDown && screenOn && now - faceDownAt > 3000) screenSleep();          // фокус: экран бетімен төмен болса сөнеді
-  else if (!faceDown && screenOn && screenOffS && !gameOn && qrUntil <= now && now - lastAct > screenOffS * 1000UL) screenSleep();
+  else if (!faceDown && screenOn && !aodOn && screenOffS && !gameOn && qrUntil <= now && now - lastAct > screenOffS * 1000UL) {
+    if (aodWanted()) aodEnter(); else screenSleep();
+  }
+  if (aodOn && !aodWanted()) screenSleep();            // зарядтан ажыратылды немесе режим өшірілді
   if (gameOn) return;
   Mood m = face.getMood();
 
@@ -826,7 +864,7 @@ void brain(uint32_t now) {
   if (m == M_NORMAL && now - lastAct > 15000) face.setMood(M_SLEEPY, 0, now);
 
   uint8_t want = (face.getMood() == M_SLEEPY) ? BRIGHT_SLEEP : BRIGHT_NORMAL;
-  if (screenOn && want != curBright) { curBright = want; gfx->setBrightness(curBright); }
+  if (screenOn && !aodOn && want != curBright) { curBright = want; gfx->setBrightness(curBright); }
 }
 
 // ---------- іске қосу ----------
@@ -905,7 +943,7 @@ void loop() {
     touchFlag = false;
     if (touchOk && touch.getPoint(tx, ty, touch.getSupportTouchPoint()) && now - lastTap > 350) {
       lastTap = now;
-      if (!screenOn) screenWake(now);            // экран сөніп тұрса, бірінші басу тек оятады
+      if (!screenOn || aodOn) screenWake(now);   // экран сөніп тұрса, бірінші басу тек оятады
       else onTouch(now, tx[0], ty[0]);
     }
   }
@@ -915,6 +953,7 @@ void loop() {
   linkTick(now);
   brain(now);
   if (!screenOn) { delay(20); return; }         // экран сөніп тұр: сызбаймыз, қуат үнемдейміз
+  if (aodOn) { aodTick(); delay(40); return; }  // түнгі сағат: минутына бір рет қана сызамыз
   if (!gameOn) drawRing(false);
 
   if (now - lastFrame >= FRAME_MS) {
