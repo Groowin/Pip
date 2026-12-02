@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>EyePet: прошивка және аты-жөн</title>
+<title>EyePet: прошивка, дизайн, QR және баптаулар</title>
 <style>
-:root{--paper:#eef1f3;--ink:#14181c;--mute:#55616b;--line:#cfd6dc;--screen:#000;--acc:#7fe8ff;--btn:#14181c;--ok:#0d7a4e;--bad:#b3261e;color-scheme:light}
+:root{--paper:#eef1f3;--ink:#14181c;--mute:#55616b;--line:#cfd6dc;--btn:#14181c;--ok:#0d7a4e;--bad:#b3261e;color-scheme:light}
 *{box-sizing:border-box}
 body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 main{max-width:1040px;margin:0 auto;padding:40px 22px 56px;display:grid;gap:40px;grid-template-columns:1fr}
@@ -14,7 +14,7 @@ h2{font-size:1.2rem;margin:0 0 6px;font-weight:650}
 p{margin:0 0 14px;color:var(--mute);max-width:56ch}
 .lead{font-size:1.08rem;color:var(--ink)}
 .stage{display:flex;flex-direction:column;align-items:center;gap:12px}
-.screen{width:min(100%,360px);aspect-ratio:1;border-radius:50%;background:var(--screen);border:10px solid #c3cbd2;overflow:hidden}
+.screen{width:min(100%,360px);aspect-ratio:1;border-radius:50%;background:#000;border:10px solid #c3cbd2;overflow:hidden}
 .screen canvas{width:100%;height:100%;display:block}
 .cap{font-size:.92rem;color:var(--mute);margin:0;text-align:center}
 .steps{display:grid;gap:28px;align-content:start}
@@ -26,9 +26,13 @@ p{margin:0 0 14px;color:var(--mute);max-width:56ch}
 .row{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
 label{display:block;font-weight:600;margin:12px 0 4px}
 input[type=text],select{font:inherit;width:100%;max-width:420px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+input[type=color]{width:72px;height:44px;padding:2px;border:1.5px solid var(--line);border-radius:10px;background:#fff;cursor:pointer}
 .status{min-height:1.6em;margin:8px 0 0;font-size:.95rem;color:var(--mute)}
 .status.ok{color:var(--ok)}.status.bad{color:var(--bad)}
 .note{font-size:.9rem}
+.qrbox{display:inline-block;background:#fff;border:1.5px solid var(--line);border-radius:10px;padding:8px;line-height:0}
+.qrbox canvas{width:150px;height:150px;image-rendering:pixelated}
+.lock{opacity:.5;pointer-events:none}
 footer{font-size:.88rem;color:var(--mute);border-top:1px solid var(--line);padding-top:14px}
 @media (min-width:900px){main{grid-template-columns:380px 1fr;align-items:start;column-gap:64px}header{grid-column:1/-1}.stage{position:sticky;top:28px}}
 @media (prefers-reduced-motion:no-preference){.screen{transition:border-color .3s}.screen.live{border-color:#7fe8ff}}
@@ -38,29 +42,37 @@ footer{font-size:.88rem;color:var(--mute);border-top:1px solid var(--line);paddi
 <main>
 <header>
   <h1>EyePet</h1>
-  <p class="lead">Платаны USB-C кабельмен қос. Прошивканы осы бетте жаңарт, аты-жөніңді жаз: ол платаның экранында шығады.</p>
+  <p class="lead">Платаны USB-C кабельмен қос. Прошивканы жаңарт, кейіпкерің мен аты-жөніңді, «жоғалса» QR-ын және экран таймерін осы бетте бапта.</p>
 </header>
 
 <section class="stage" aria-label="Платаның экраны">
   <div class="screen" id="screen"><canvas id="pv" width="466" height="466"></canvas></div>
-  <p class="cap">Платаның экраны аты-жөніңмен осылай көрінеді</p>
+  <p class="cap">Платаның экраны осылай көрінеді</p>
 </section>
 
 <section class="steps">
   <article class="step">
     <h2>1. Прошивканы орнату</h2>
-    <p>Прошивканы платаға браузерден тікелей жазады. Кабель дерек беретін болуы керек. Нұсқасы: <b id="ver">1.0.0</b>.</p>
+    <p>Прошивканы платаға браузерден тікелей жазады. Кабель дерек беретін болуы керек. Нұсқасы: <b id="ver">1.1.0</b>.</p>
     <esp-web-install-button manifest="firmware/manifest.json">
       <button slot="activate" class="btn" type="button">Прошивканы орнату</button>
       <span slot="unsupported">Бұл браузер қолдамайды. Компьютерде Chrome немесе Edge қолдан.</span>
       <span slot="not-allowed">Бет https арқылы ашылуы керек (GitHub Pages сілтемесі).</span>
     </esp-web-install-button>
-    <p class="note">Аты-жөн жадта қалады, прошивканы жаңартсаң да өшпейді.</p>
+    <p class="note">Аты-жөн, дизайн және баптаулар жадта қалады, прошивканы жаңартсаң да өшпейді.</p>
   </article>
 
   <article class="step">
-    <h2>2. Аты-жөнді жазу</h2>
-    <p>Платаны қосып, аты-жөніңді жаз. Кез келген тілде (қазақша, орысша, ағылшынша) жазуға болады.</p>
+    <h2>2. Платаға қосылу</h2>
+    <p>Төмендегі бөлімдерге плата қосылған кезде ғана жазуға болады.</p>
+    <div class="row"><button class="btn ghost" id="connect" type="button">Платаға қосылу</button></div>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+    <p class="note" id="nosupport" hidden>Бұл браузерде USB арқылы жазу жұмыс істемейді. Компьютерде Chrome немесе Edge қолдан.</p>
+  </article>
+
+  <article class="step">
+    <h2>3. Аты-жөн</h2>
+    <p>Кез келген тілде жаз. Платаның жоғарғы оң жағын бассаң, аты-жөніңіз көрінеді.</p>
     <label for="name">Аты-жөн</label>
     <input id="name" type="text" maxlength="40" placeholder="Мысалы: Айбек Сәрсенов" autocomplete="off">
     <label for="font">Қаріп</label>
@@ -71,13 +83,46 @@ footer{font-size:.88rem;color:var(--mute);border-top:1px solid var(--line);paddi
       <option value="Consolas,'Courier New',monospace">Моно</option>
     </select>
     <div class="row">
-      <button class="btn ghost" id="connect" type="button">Платаға қосылу</button>
-      <button class="btn" id="send" type="button" disabled>Платаға жазу</button>
-      <button class="btn ghost" id="clear" type="button" disabled>Аты-жөнді өшіру</button>
+      <button class="btn dev" id="sendName" type="button" disabled>Платаға жазу</button>
+      <button class="btn ghost dev" id="clearName" type="button" disabled>Өшіру</button>
     </div>
-    <p class="status" id="status" role="status" aria-live="polite"></p>
-    <p class="note" id="nosupport" hidden>Бұл браузерде USB арқылы жазу жұмыс істемейді. Компьютерде Chrome немесе Edge қолдан.</p>
-    <p class="note">Жазғаннан кейін платаның экранының жоғарғы оң жағын бассаң, аты-жөніңіз 4 секунд көрінеді.</p>
+  </article>
+
+  <article class="step">
+    <h2>4. Pip Studio: өз кейіпкерің</h2>
+    <p>Түсін, көзінің пішінін және аксессуарын таңда. Экран үлгісі бірден өзгереді.</p>
+    <label for="col">Түсі</label>
+    <input id="col" type="color" value="#7fe8ff">
+    <label for="shape">Көз пішіні</label>
+    <select id="shape"><option value="0">Жай</option><option value="1">Дөңгелек</option><option value="2">Кең</option><option value="3">Биік</option></select>
+    <label for="acc">Аксессуар</label>
+    <select id="acc"><option value="0">Жоқ</option><option value="1">Көзілдірік</option><option value="2">Қас</option></select>
+    <div class="row">
+      <button class="btn dev" id="sendStyle" type="button" disabled>Платаға жазу</button>
+      <button class="btn ghost dev" id="resetStyle" type="button" disabled>Бастапқы түске қайтару</button>
+    </div>
+  </article>
+
+  <article class="step">
+    <h2>5. «Жоғалса» картасы</h2>
+    <p>Брелок жоғалса, тапқан адам QR-ды сканерлеп, саған хабарласады. Мәтін тек платаның жадында сақталады. Жоғарғы оң жағын екі рет бассаң, QR 20 секунд көрінеді.</p>
+    <label for="qrtext">QR ішіндегі мәтін</label>
+    <input id="qrtext" type="text" maxlength="60" placeholder="Мысалы: Айбек +7 701 000 00 00" autocomplete="off">
+    <p class="note">Ең көбі шамамен 80 латын немесе 40 кирилл таңба.</p>
+    <div class="qrbox" id="qrbox" hidden><canvas id="qrcv"></canvas></div>
+    <div class="row">
+      <button class="btn dev" id="sendQr" type="button" disabled>Платаға жазу</button>
+      <button class="btn ghost dev" id="clearQr" type="button" disabled>Өшіру</button>
+    </div>
+  </article>
+
+  <article class="step">
+    <h2>6. Экран таймері және фокус</h2>
+    <p>Экран ешкім ұстамаса, таңдаған уақыттан кейін өздігінен сөнеді, аккумулятор үнемделеді. Сөнген экранды бассаң, оянады.</p>
+    <label for="soff">Экран сөну уақыты</label>
+    <select id="soff"><option value="10">10 секунд</option><option value="30">30 секунд</option><option value="60" selected>1 минут</option><option value="300">5 минут</option><option value="0">Сөнбейді</option></select>
+    <div class="row"><button class="btn dev" id="sendSoff" type="button" disabled>Платаға жазу</button></div>
+    <p><b>Фокус:</b> платаны экранымен төмен қойсаң, фокус басталады, экран сөнеді. Көтергенде жұмсаған минутың есептеліп, экранда көрінеді. Барлығы: <b id="focus">0</b> минут.</p>
   </article>
 </section>
 
@@ -85,25 +130,41 @@ footer{font-size:.88rem;color:var(--mute);border-top:1px solid var(--line);paddi
 </main>
 
 <script type="module" src="vendor/esp-web-tools/install-button.js"></script>
+<script src="vendor/qrcode/qrcode.js"></script>
 <script>
 (() => {
   const $ = id => document.getElementById(id);
-  const ACC = '#7fe8ff', NAME_MAXW = 280, NAME_H = 40;
+  const NAME_MAXW = 280, NAME_H = 40, QR_MAXN = 41;
+  const SW = [1, 1.15, 1.3, .8], SH = [1, .88, .78, 1.14];
   const pv = $('pv'), px = pv.getContext('2d');
-  let bmp = null;                 // соңғы жасалған сурет {W,H,bytes,tinted}
+  let bmp = null, qrInfo = null;
   let port = null, reader = null, writer = null, readLoop = null, deviceOk = false;
+  const hexToRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const toHex = b => Array.from(b, v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
 
-  // ---------- экран үлгісі ----------
-  function pill(x, y, w, h) { px.beginPath(); px.roundRect(x - w / 2, y - h / 2, w, h, Math.min(w, h) * .46); px.fill(); }
+  // ---------- экран үлгісі (платадағы Face.h геометриясымен бірдей) ----------
+  function rrect(x, y, w, h, r, fill) { px.beginPath(); px.roundRect(x, y, w, h, Math.max(0, r)); px.fillStyle = fill; px.fill(); }
   function drawPreview() {
+    const [r, g, b] = hexToRgb($('col').value), sh = +$('shape').value, ac = +$('acc').value;
+    const acc = `rgb(${r},${g},${b})`, dim = f => `rgb(${r * f | 0},${g * f | 0},${b * f | 0})`;
+    const w = 80 * SW[sh], h = 112 * SH[sh], off = 90 - (SW[sh] - 1) * 40, cy = 199, rr = Math.min(w, h) * .46;
     px.clearRect(0, 0, 466, 466); px.fillStyle = '#000'; px.fillRect(0, 0, 466, 466);
-    px.fillStyle = ACC; px.shadowColor = ACC; px.shadowBlur = 24;
-    pill(233 - 90, 199, 80, 112); pill(233 + 90, 199, 80, 112);
-    px.shadowBlur = 0; px.fillStyle = '#03141b';
-    px.beginPath(); px.ellipse(233 - 90, 203, 22, 28, 0, 0, 7); px.fill();
-    px.beginPath(); px.ellipse(233 + 90, 203, 22, 28, 0, 0, 7); px.fill();
-    if (bmp) px.drawImage(bmp.tinted, Math.round(233 - bmp.W / 2), 345 - NAME_H / 2);
-    else { px.strokeStyle = ACC; px.lineWidth = 8; px.lineCap = 'round'; px.beginPath(); px.moveTo(197, 345); px.quadraticCurveTo(233, 353, 269, 345); px.stroke(); }
+    for (const side of [-1, 1]) {
+      const cx = 233 + side * off;
+      if (ac === 1) { const fw = w + 22, fh = h + 22, fr = Math.min(fw, fh) * .46;
+        rrect(cx - fw / 2, cy - fh / 2, fw, fh, fr, dim(.7)); rrect(cx - fw / 2 + 5, cy - fh / 2 + 5, fw - 10, fh - 10, fr - 4, '#000'); }
+      rrect(cx - w / 2 - 10, cy - h / 2 - 10, w + 20, h + 20, rr + 10, dim(.10));
+      rrect(cx - w / 2 - 5, cy - h / 2 - 5, w + 10, h + 10, rr + 5, dim(.22));
+      rrect(cx - w / 2, cy - h / 2, w, h, rr, acc);
+      px.fillStyle = '#000'; px.beginPath(); px.ellipse(cx, cy + 4, w * .34 * .9, w * .34 * 1.08, 0, 0, 7); px.fill();
+      if (ac === 2) { px.strokeStyle = acc; px.lineWidth = 10; px.lineCap = 'round'; px.beginPath();
+        px.moveTo(cx + side * (w / 2 + 4), cy - h / 2 - 22); px.lineTo(cx - side * (w / 2 + 4), cy - h / 2 - 22); px.stroke(); }
+    }
+    if (ac === 1) { const half = (w + 22) / 2; px.fillStyle = dim(.7); px.fillRect(233 - off + half - 3, 196, 2 * off - 2 * half + 6, 6); }
+    if (bmp) { const t = document.createElement('canvas'); t.width = bmp.W; t.height = bmp.H; const tx = t.getContext('2d');
+      tx.drawImage(bmp.mask, 0, 0); tx.globalCompositeOperation = 'source-in'; tx.fillStyle = acc; tx.fillRect(0, 0, bmp.W, bmp.H);
+      px.drawImage(t, Math.round(233 - bmp.W / 2), 345 - NAME_H / 2); }
+    else { px.strokeStyle = acc; px.lineWidth = 8; px.lineCap = 'round'; px.beginPath(); px.moveTo(197, 345); px.quadraticCurveTo(233, 353, 269, 345); px.stroke(); }
   }
 
   // ---------- аты-жөнді суретке айналдыру (1 бит/пиксель, ең үлкен бит бірінші) ----------
@@ -116,26 +177,48 @@ footer{font-size:.88rem;color:var(--mute);border-top:1px solid var(--line);paddi
     x.fillStyle = '#000'; x.fillRect(0, 0, W, NAME_H);
     x.fillStyle = '#fff'; x.font = `600 ${size}px ${fam}`; x.textBaseline = 'middle'; x.fillText(text, 2, NAME_H / 2 + 1);
     const d = x.getImageData(0, 0, W, NAME_H).data, bpr = Math.ceil(W / 8), bytes = new Uint8Array(bpr * NAME_H);
-    const t = document.createElement('canvas'); t.width = W; t.height = NAME_H;
-    const tx = t.getContext('2d'), img = tx.createImageData(W, NAME_H);
+    const m = document.createElement('canvas'); m.width = W; m.height = NAME_H;
+    const mx = m.getContext('2d'), img = mx.createImageData(W, NAME_H);
     for (let y = 0; y < NAME_H; y++) for (let i = 0; i < W; i++) {
-      if (d[(y * W + i) * 4] > 128) {
-        bytes[y * bpr + (i >> 3)] |= 0x80 >> (i & 7);
-        const o = (y * W + i) * 4; img.data[o] = 127; img.data[o + 1] = 232; img.data[o + 2] = 255; img.data[o + 3] = 255;
-      }
+      if (d[(y * W + i) * 4] > 128) { bytes[y * bpr + (i >> 3)] |= 0x80 >> (i & 7);
+        const o = (y * W + i) * 4; img.data[o] = img.data[o + 1] = img.data[o + 2] = img.data[o + 3] = 255; }
     }
-    tx.putImageData(img, 0, 0);
-    return { W, H: NAME_H, bytes, tinted: t };
+    mx.putImageData(img, 0, 0);
+    return { W, H: NAME_H, bytes, mask: m };
   }
-  const toHex = b => Array.from(b, v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+
+  // ---------- QR: модульдер матрицасы, жолдар бойынша, ең үлкен бит бірінші ----------
+  function makeQr(text) {
+    qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+    const q = qrcode(0, 'M'); q.addData(text); q.make();
+    const n = q.getModuleCount(); if (n > QR_MAXN) return null;
+    const bytes = new Uint8Array(Math.ceil(n * n / 8));
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) { const i = r * n + c; bytes[i >> 3] |= 0x80 >> (i & 7); }
+    return { n, bytes, q };
+  }
+  function refreshQr() {
+    const t = $('qrtext').value.trim(); qrInfo = null; $('qrbox').hidden = true;
+    if (t) {
+      try { qrInfo = makeQr(t); } catch (e) { qrInfo = null; }
+      if (qrInfo) { const n = qrInfo.n, s = 4, tot = n + 8, cv = $('qrcv'); cv.width = cv.height = tot * s;
+        const c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height); c.fillStyle = '#000';
+        for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qrInfo.q.isDark(r, k)) c.fillRect((k + 4) * s, (r + 4) * s, s, s);
+        $('qrbox').hidden = false; }
+      else say('Мәтін тым ұзын. Қысқартып көр.', 'bad');
+    }
+    updateButtons();
+  }
+
   function refresh() {
     const text = $('name').value.trim();
     bmp = text ? makeBitmap(text, $('font').value) : null;
-    drawPreview();
-    $('send').disabled = !(deviceOk && bmp);
+    drawPreview(); updateButtons();
   }
-
-  // ---------- күй жолы ----------
+  function updateButtons() {
+    $('sendName').disabled = !(deviceOk && bmp); $('clearName').disabled = !deviceOk;
+    $('sendStyle').disabled = !deviceOk; $('resetStyle').disabled = !deviceOk;
+    $('sendQr').disabled = !(deviceOk && qrInfo); $('clearQr').disabled = !deviceOk; $('sendSoff').disabled = !deviceOk;
+  }
   function say(msg, kind) { const s = $('status'); s.textContent = msg; s.className = 'status' + (kind ? ' ' + kind : ''); }
 
   // ---------- USB (Web Serial) ----------
@@ -146,17 +229,30 @@ footer{font-size:.88rem;color:var(--mute);border-top:1px solid var(--line);paddi
     try { if (writer) writer.releaseLock(); } catch (e) {}
     try { if (port) await port.close(); } catch (e) {}
     port = reader = writer = readLoop = null;
-    $('connect').textContent = 'Платаға қосылу'; $('send').disabled = true; $('clear').disabled = true;
-    $('screen').classList.remove('live');
+    $('connect').textContent = 'Платаға қосылу'; $('screen').classList.remove('live'); updateButtons();
+  }
+  function applyStats(line) {
+    const kv = {}; line.split(' ').slice(2).forEach(p => { const i = p.indexOf('='); if (i > 0) kv[p.slice(0, i)] = p.slice(i + 1); });
+    if (kv.focus !== undefined) $('focus').textContent = kv.focus;
+    if (kv.screenoff !== undefined) { const o = $('soff'); if ([...o.options].some(x => x.value === kv.screenoff)) o.value = kv.screenoff; }
+    if (kv.style) { const [r, g, b, e, a] = kv.style.split(',').map(Number);
+      $('col').value = '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join(''); $('shape').value = e; $('acc').value = a; drawPreview(); }
   }
   function onLine(line) {
     line = line.trim();
     if (line.startsWith('EYEPET ')) {
       deviceOk = true; $('ver').textContent = line.slice(7);
-      $('connect').textContent = 'Ажырату'; $('clear').disabled = false; $('screen').classList.add('live');
-      say('Плата табылды (EyePet ' + line.slice(7) + ').', 'ok'); refresh();
-    } else if (line.startsWith('OK namebmp')) say('Платаға жазылды. Экранның жоғарғы оң жағын бас.', 'ok');
+      $('connect').textContent = 'Ажырату'; $('screen').classList.add('live');
+      say('Плата табылды (EyePet ' + line.slice(7) + ').', 'ok'); updateButtons();
+      sendLine('stats').catch(() => {});
+    } else if (line.startsWith('OK stats')) applyStats(line);
+    else if (line.startsWith('OK namebmp')) say('Аты-жөн платаға жазылды. Жоғарғы оң жағын бас.', 'ok');
     else if (line.startsWith('OK clearname')) say('Аты-жөн платадан өшірілді.', 'ok');
+    else if (line.startsWith('OK style reset')) say('Кейіпкер бастапқы түске қайтарылды.', 'ok');
+    else if (line.startsWith('OK style')) say('Кейіпкер платаға жазылды.', 'ok');
+    else if (line.startsWith('OK qrclear')) say('QR платадан өшірілді.', 'ok');
+    else if (line.startsWith('OK qr')) say('QR платаға жазылды, экранда 20 секунд көрінеді.', 'ok');
+    else if (line.startsWith('OK set screenoff')) say('Экран таймері жазылды.', 'ok');
     else if (line.startsWith('ERR')) say('Плата қате қайтарды: ' + line + '. Қайта көр.', 'bad');
   }
   async function connect() {
@@ -176,29 +272,33 @@ footer{font-size:.88rem;color:var(--mute);border-top:1px solid var(--line);paddi
     })();
     say('Платаны іздеп жатыр…');
     const enc = new TextEncoder();
-    for (let t = 0; t < 12 && port && !deviceOk; t++) {      // плата қайта жүктелуі мүмкін, сондықтан қайталап сұраймыз
+    for (let t = 0; t < 12 && port && !deviceOk; t++) {
       try { await writer.write(enc.encode('hello\n')); } catch (e) { break; }
       await new Promise(r => setTimeout(r, 800));
     }
     if (port && !deviceOk) say('Плата жауап бермеді. EyePet прошивкасы орнатылған ба (1-қадам)? Кабельді қайта қосып көр.', 'bad');
   }
   async function sendLine(s) { await writer.write(new TextEncoder().encode(s + '\n')); }
+  async function act(fn, label) { if (!deviceOk) return; say('Жазып жатыр…'); try { await fn(); } catch (e) { say(label + ': ' + (e.message || e), 'bad'); } }
 
   // ---------- батырмалар ----------
   $('connect').addEventListener('click', connect);
-  $('send').addEventListener('click', async () => {
-    if (!deviceOk || !bmp) return;
-    say('Жазып жатыр…');
-    try { await sendLine(`namebmp ${bmp.W} ${bmp.H} ${toHex(bmp.bytes)}`); } catch (e) { say('Жазу қатесі: ' + (e.message || e), 'bad'); }
-  });
-  $('clear').addEventListener('click', async () => { if (deviceOk) { try { await sendLine('clearname'); } catch (e) { say('Қате: ' + (e.message || e), 'bad'); } } });
-  $('name').addEventListener('input', refresh);
-  $('font').addEventListener('change', refresh);
+  $('sendName').addEventListener('click', () => act(() => sendLine(`namebmp ${bmp.W} ${bmp.H} ${toHex(bmp.bytes)}`), 'Жазу қатесі'));
+  $('clearName').addEventListener('click', () => act(() => sendLine('clearname'), 'Қате'));
+  $('sendStyle').addEventListener('click', () => { const [r, g, b] = hexToRgb($('col').value);
+    act(() => sendLine(`style ${r} ${g} ${b} ${$('shape').value} ${$('acc').value}`), 'Жазу қатесі'); });
+  $('resetStyle').addEventListener('click', () => act(() => sendLine('style reset'), 'Қате'));
+  $('sendQr').addEventListener('click', () => act(() => sendLine(`qr ${qrInfo.n} ${toHex(qrInfo.bytes)}`), 'Жазу қатесі'));
+  $('clearQr').addEventListener('click', () => act(() => sendLine('qrclear'), 'Қате'));
+  $('sendSoff').addEventListener('click', () => act(() => sendLine(`set screenoff ${$('soff').value}`), 'Қате'));
+  $('name').addEventListener('input', refresh); $('font').addEventListener('change', refresh);
+  ['col', 'shape', 'acc'].forEach(id => $(id).addEventListener('input', drawPreview));
+  $('qrtext').addEventListener('input', refreshQr);
   // Прошивканы жазар алдында USB портты босату (екеуі бір порт үшін таласпауы керек)
   document.querySelector('esp-web-install-button').addEventListener('click', () => { if (port) disconnect(); }, true);
 
   if (!('serial' in navigator)) { $('connect').disabled = true; $('nosupport').hidden = false; }
-  drawPreview();
+  drawPreview(); updateButtons();
 })();
 </script>
 </body>

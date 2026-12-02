@@ -36,12 +36,17 @@ static const FaceParams MOODS[M_COUNT] = {
   {80,  90, .5,  0,   0, .30,  0,   1,   0,  0},  // YAWN
 };
 
+static const float SHAPE_W[4] = {1.0f, 1.15f, 1.3f, 0.8f};
+static const float SHAPE_H[4] = {1.0f, 0.88f, 0.78f, 1.14f};
+
 class Face {
  public:
   uint16_t colAcc = rgb565(127, 232, 255);    // көздің түсі
   uint16_t colBlush = rgb565(255, 143, 177);  // беттің қызаруы
   bool minimal = false;                       // минимал: қарашықсыз, ауызсыз
   bool glow = true;                           // көздің айналасындағы жұмсақ жарық
+  uint8_t eyeShape = 0;                       // 0 жай, 1 дөңгелек, 2 кең, 3 биік
+  uint8_t accessory = 0;                      // 0 жоқ, 1 көзілдірік, 2 қас
 
   void begin(uint32_t now) {
     cur = tgt = MOODS[M_NORMAL];
@@ -93,8 +98,20 @@ class Face {
   void draw(Arduino_GFX *g, int16_t cx0, int16_t cy0) {
     const float ox = lx * 8, oy = ly * 10;
     const int ey = 233 - 34 + (int)oy - cy0;
-    drawEye(g, 233 - 90 + (int)ox - cx0, ey, -1, blink);
-    drawEye(g, 233 + 90 + (int)ox - cx0, ey, +1, blink < wk ? blink : wk);
+    const uint8_t shp = eyeShape < 4 ? eyeShape : 0;
+    shW = SHAPE_W[shp]; shH = SHAPE_H[shp];
+    const int off = 90 - (int)((shW - 1.0f) * 40.0f);          // кең көздер сәл жақындайды
+    const int lcx = 233 - off + (int)ox - cx0, rcx = 233 + off + (int)ox - cx0;
+    drawEye(g, lcx, ey, -1, blink);
+    drawEye(g, rcx, ey, +1, blink < wk ? blink : wk);
+    if (accessory == 1) {                                        // көзілдірік көпірі
+      int half = ((int)(cur.ew * shW) + 22) / 2;
+      g->fillRect(lcx + half - 3, ey - 3, (rcx - half + 3) - (lcx + half - 3), 6, dim565(colAcc, 0.7f));
+    } else if (accessory == 2) {                                 // қастар
+      int ww = (int)(cur.ew * shW), hh = (int)(cur.eh * shH);
+      drawBrow(g, lcx, ey, -1, ww, hh);
+      drawBrow(g, rcx, ey, +1, ww, hh);
+    }
     const int mx = 233 + (int)(ox * 0.6f) - cx0, my = 233 + 112 - cy0;
     if (cur.bl > 0.3f && !minimal) {
       uint16_t bc = dim565(colBlush, 0.55f * cur.bl);
@@ -125,12 +142,32 @@ class Face {
   uint32_t until = 0, last = 0, nextBlink = 0, nextGlance = 0, blinkT = 0, winkT = 0;
   float lx = 0, ly = 0, tlx = 0, tly = 0, blink = 1, wk = 1, timeS = 0;
   bool glance = true;
+  float shW = 1, shH = 1;
 
   static float clampf(float v) { return v < -1 ? -1 : (v > 1 ? 1 : v); }
 
+  static void thickLine(Arduino_GFX *g, int x0, int y0, int x1, int y1, int r, uint16_t c) {
+    int dx = x1 - x0, dy = y1 - y0;
+    int n = (int)(sqrtf((float)(dx * dx + dy * dy)) / 3.0f) + 1;
+    for (int i = 0; i <= n; i++) g->fillCircle(x0 + dx * i / n, y0 + dy * i / n, r, c);
+  }
+  void drawBrow(Arduino_GFX *g, int cx, int cy, int side, int w, int hh) {
+    float raise = (cur.eh - 112) * 0.25f + cur.arc * 8 - cur.lid * 14;
+    float tilt = cur.tilt * 24;                                  // мұңды: ішкі ұшы жоғары
+    int y = cy - hh / 2 - 22 - (int)raise, half = w / 2 + 4;
+    if (y < 14) y = 14;                                          // кенептен шығып кетпесін
+    int ox = cx + side * half, ix = cx - side * half;
+    thickLine(g, ox, y + (int)(tilt * 0.3f), ix, y - (int)tilt, 5, colAcc);
+  }
   void drawEye(Arduino_GFX *g, int cx, int cy, int side, float bl) {
-    int w = (int)cur.ew, h = (int)(cur.eh * bl);
+    int w = (int)(cur.ew * shW), h = (int)(cur.eh * shH * bl);
     if (h < 6) h = 6;
+    if (accessory == 1) {                                        // көзілдірік жақтауы (көздің артында)
+      int fw = w + 22, fh = (int)(cur.eh * shH) + 22;
+      int fr = (fw < fh ? fw : fh) * 46 / 100;
+      g->fillRoundRect(cx - fw / 2, cy - fh / 2, fw, fh, fr, dim565(colAcc, 0.7f));
+      g->fillRoundRect(cx - fw / 2 + 5, cy - fh / 2 + 5, fw - 10, fh - 10, fr - 4, 0);
+    }
     if (cur.dz > 0.5f) {  // айналған көз: спираль
       for (float th = 0; th < 11.0f; th += 0.12f) {
         float r = th * 4.3f, a = th + timeS * 7 * side;

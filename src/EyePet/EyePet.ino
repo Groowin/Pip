@@ -50,7 +50,7 @@
 #define ENABLE_PC_CONTROL 0
 // ==============================================
 
-#define FW_VERSION  "1.0.0"
+#define FW_VERSION  "1.1.0"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -234,6 +234,10 @@ void drawClock() {
 //   namebmp W H HEX  -> аты-жөн суретін сақтап, көрсету
 //   showname         -> аты-жөнді 4 секунд көрсету
 //   clearname        -> аты-жөнді өшіру
+//   style R G B E A  -> Studio: түс (0..255), көз пішіні E (0..3), аксессуар A (0..2); "style reset"
+//   qr N HEX         -> QR модульдері (N x N, жолдар бойынша биттер), 20 секунд көрсетеді; qrclear
+//   set screenoff S  -> экран S секундтан кейін сөнеді (0 = сөнбейді)
+//   stats            -> фокус, таймер, стиль, QR күйі
 static int hexVal(char c) {
   if (c >= '0' && c <= '9') return c - '0';
   if (c >= 'A' && c <= 'F') return c - 'A' + 10;
@@ -258,6 +262,81 @@ void drawName() {
   canvas->fillRect(0, my - 26, CANVAS_W, 52, 0);
   canvas->drawBitmap((CANVAS_W - nameW) / 2, my - nameH / 2, nameBmp, nameW, nameH, face.colAcc);
 }
+// ---------- баптаулар, QR картасы, фокус, экранды өшіру ----------
+#define QR_MAXN 41
+uint16_t screenOffS = 60;          // экран өздігінен сөну таймері (секунд), 0 = өшпейді
+bool screenOn = true;
+uint8_t stR = 127, stG = 232, stB = 255, stE = 0, stA = 0;   // Studio: түс, көз пішіні, аксессуар
+bool styleSet = false;
+uint8_t qrN = 0, qrBits[(QR_MAXN * QR_MAXN + 7) / 8];        // QR модульдері, жолдар бойынша, ең үлкен бит бірінші
+uint32_t qrUntil = 0, focusUntil = 0, focusStart = 0, faceDownAt = 0, focusTotal = 0, focusLast = 0;
+bool focusing = false;
+
+void applyStyle() {
+  face.colAcc = rgb565(stR, stG, stB);
+  face.eyeShape = stE;
+  face.accessory = stA;
+  drawRing(true);
+}
+void loadSettings() {
+  screenOffS = prefs.getUShort("soff", 60);
+  focusTotal = prefs.getUInt("ftot", 0);
+  styleSet = prefs.getUChar("ss", 0) == 1;
+  if (styleSet) {
+    stR = prefs.getUChar("sr", 127); stG = prefs.getUChar("sg", 232); stB = prefs.getUChar("sb", 255);
+    stE = prefs.getUChar("se", 0) % 4; stA = prefs.getUChar("sa", 0) % 3;
+  }
+  qrN = prefs.getUChar("qn", 0);
+  size_t nb = ((size_t)qrN * qrN + 7) / 8;
+  if (qrN < 1 || qrN > QR_MAXN || prefs.getBytesLength("qb") != nb) qrN = 0;
+  else prefs.getBytes("qb", qrBits, nb);
+}
+void screenSleep() {
+  if (!screenOn) return;
+  screenOn = false;
+  gfx->displayOff();
+}
+void screenWake(uint32_t now) {
+  lastAct = now;
+  if (screenOn) return;
+  screenOn = true;
+  gfx->displayOn();
+  gfx->setBrightness(curBright);
+}
+void drawQr() {
+  int tot = qrN + 8;                                  // 4 модуль бос жиек (қажет)
+  int s = min(CANVAS_W, CANVAS_H) / tot;
+  if (s < 1) s = 1;
+  int size = tot * s, x0 = (CANVAS_W - size) / 2, y0 = (CANVAS_H - size) / 2;
+  canvas->fillRect(x0, y0, size, size, 0xFFFF);
+  for (int r = 0; r < qrN; r++)
+    for (int c = 0; c < qrN; c++) {
+      int i = r * qrN + c;
+      if (qrBits[i >> 3] & (0x80 >> (i & 7))) canvas->fillRect(x0 + (c + 4) * s, y0 + (r + 4) * s, s, s, 0x0000);
+    }
+}
+void drawFocus() {
+  int my = 233 + 112 - CANVAS_Y;
+  canvas->fillRect(0, my - 52, CANVAS_W, 104, 0);
+  char b[24];
+  canvas->setTextColor(face.colAcc);
+  snprintf(b, sizeof(b), "+%u min", (unsigned)focusLast);
+  canvas->setTextSize(5);
+  canvas->setCursor((CANVAS_W - (int)strlen(b) * 30) / 2, my - 38);
+  canvas->print(b);
+  snprintf(b, sizeof(b), "total %u", (unsigned)focusTotal);
+  canvas->setTextSize(2);
+  canvas->setCursor((CANVAS_W - (int)strlen(b) * 12) / 2, my + 10);
+  canvas->print(b);
+}
+// Жоғарғы оң жағын басу: аты-жөн -> QR -> жасыру
+void cycleCard(uint32_t now) {
+  if (qrUntil > now) { qrUntil = 0; return; }
+  if (nameUntil > now && qrN) { nameUntil = 0; qrUntil = now + 20000; return; }
+  if (nameW) nameUntil = now + 4000;
+  else if (qrN) qrUntil = now + 20000;
+}
+
 void handleLine(String line, uint32_t now) {
   line.trim();
   if (line == "hello") {
@@ -288,7 +367,56 @@ void handleLine(String line, uint32_t now) {
     prefs.putUShort("nh16", nameH);
     if (prefs.putBytes("nb", nameBmp, n) != n) { Serial.println("ERR save"); return; }
     nameUntil = now + 4000;
+    screenWake(now);
     Serial.printf("OK namebmp %d %d\n", w, h);
+  } else if (line == "style reset") {
+    styleSet = false; stE = stA = 0; prefs.putUChar("ss", 0);
+    face.eyeShape = 0; face.accessory = 0;
+    applyTheme(0);
+    Serial.println("OK style reset");
+  } else if (line.startsWith("style ")) {
+    int r, g, b, e, a;
+    if (sscanf(line.c_str() + 6, "%d %d %d %d %d", &r, &g, &b, &e, &a) != 5 ||
+        r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255 || e < 0 || e > 3 || a < 0 || a > 2) {
+      Serial.println("ERR style"); return;
+    }
+    stR = r; stG = g; stB = b; stE = e; stA = a; styleSet = true;
+    prefs.putUChar("sr", stR); prefs.putUChar("sg", stG); prefs.putUChar("sb", stB);
+    prefs.putUChar("se", stE); prefs.putUChar("sa", stA); prefs.putUChar("ss", 1);
+    applyStyle();
+    screenWake(now);
+    Serial.println("OK style");
+  } else if (line.startsWith("qr ")) {
+    int sp = line.indexOf(' ', 3);
+    if (sp < 0) { Serial.println("ERR format"); return; }
+    int n = line.substring(3, sp).toInt();
+    if (n < 1 || n > QR_MAXN) { Serial.println("ERR size"); return; }
+    size_t nb = ((size_t)n * n + 7) / 8;
+    if ((size_t)(line.length() - sp - 1) != nb * 2) { Serial.println("ERR length"); return; }
+    for (size_t i = 0; i < nb; i++) {
+      int hi = hexVal(line[sp + 1 + i * 2]), lo = hexVal(line[sp + 2 + i * 2]);
+      if (hi < 0 || lo < 0) { Serial.println("ERR hex"); return; }
+      qrBits[i] = (uint8_t)((hi << 4) | lo);
+    }
+    qrN = (uint8_t)n;
+    prefs.putUChar("qn", qrN);
+    if (prefs.putBytes("qb", qrBits, nb) != nb) { Serial.println("ERR save"); return; }
+    qrUntil = now + 20000;
+    screenWake(now);
+    Serial.printf("OK qr %d\n", n);
+  } else if (line == "qrclear") {
+    prefs.remove("qn"); prefs.remove("qb"); qrN = 0; qrUntil = 0;
+    Serial.println("OK qrclear");
+  } else if (line.startsWith("set screenoff ")) {
+    long v = line.substring(14).toInt();
+    if (v < 0 || v > 3600) { Serial.println("ERR range"); return; }
+    screenOffS = (uint16_t)v;
+    prefs.putUShort("soff", screenOffS);
+    Serial.printf("OK set screenoff %ld\n", v);
+  } else if (line == "stats") {
+    Serial.printf("OK stats focus=%u screenoff=%u qr=%d name=%d style=%d,%d,%d,%d,%d fw=%s\n",
+                  (unsigned)focusTotal, (unsigned)screenOffS, (int)qrN, (int)(nameW > 0),
+                  styleSet ? stR : 127, styleSet ? stG : 232, styleSet ? stB : 255, (int)stE, (int)stA, FW_VERSION);
   } else if (line.length()) {
     Serial.println("ERR unknown");
   }
@@ -316,13 +444,28 @@ void onShake(uint32_t now) {
   lastAct = now;
   face.setMood(M_DIZZY, 2600, now);
 }
+// Платаны экранымен төмен қойғаннан кейін көтергенде: фокус уақытын есептейміз
+void onPickUp(uint32_t now) {
+  uint32_t mins = focusing ? (now - focusStart) / 60000UL : 0;
+  focusing = false;
+  if (mins >= 1) {
+    focusLast = mins;
+    focusTotal += mins;
+    prefs.putUInt("ftot", focusTotal);
+    joy = min(100.0f, joy + mins * 0.5f);
+    focusUntil = now + 6000;
+    face.setMood(M_HAPPY, 6000, now);
+  } else {
+    face.setMood(M_HAPPY, 1500, now);
+  }
+}
 void togglePc(uint32_t now) {
 #if ENABLE_PC_CONTROL
   pcMode = !pcMode;
   face.wink(now);
   Serial.println(pcMode ? "PC mode ON" : "PC mode OFF");
 #else
-  nameUntil = now + 4000;
+  cycleCard(now);
   face.wink(now);
 #endif
 }
@@ -356,14 +499,19 @@ void readImu(uint32_t now) {
   float mag = sqrtf(acc.x * acc.x + acc.y * acc.y + acc.z * acc.z);   // тыныш тұрғанда ~1.0 g
   if (!gameOn && fabsf(mag - 1.0f) > 1.0f && now - lastShake > 3000) { lastShake = now; onShake(now); }
   if (!gameOn) {
-    if (acc.z < -0.7f && !faceDown) { faceDown = true; lastAct = now; face.setMood(M_SLEEPY, 0, now); }
-    else if (acc.z > -0.4f && faceDown) { faceDown = false; lastAct = now; face.setMood(M_HAPPY, 1500, now); }
+    if (acc.z < -0.7f && !faceDown) {
+      faceDown = true; faceDownAt = now; focusing = true; focusStart = now; lastAct = now;
+      face.setMood(M_SLEEPY, 0, now);
+    } else if (acc.z > -0.4f && faceDown) {
+      faceDown = false; screenWake(now); onPickUp(now);
+    }
   }
   if (!bSeeded) { bx = acc.x; by = acc.y; bSeeded = true; }
   bx += (acc.x - bx) * 0.01f;
   by += (acc.y - by) * 0.01f;
   float dx = acc.x - bx, dy = acc.y - by;
   bool still = fabsf(dx) < 0.08f && fabsf(dy) < 0.08f;
+  if (!still) lastAct = now;                      // қозғалыс = белсенділік (экран сөнбейді)
   face.allowGlance(still && clockUntil < now);
   if (clockUntil > now) face.look(0, 0.8f);
   else if (!still) face.look(dx * TILT_GAIN * TILT_X_SIGN, dy * TILT_GAIN * TILT_Y_SIGN);
@@ -388,6 +536,8 @@ void brain(uint32_t now) {
   float dt = (now - lastBrain) / 1000.0f;
   lastBrain = now;
   joy = max(0.0f, joy - JOY_DECAY_S * dt);
+  if (faceDown && screenOn && now - faceDownAt > 3000) screenSleep();          // фокус: экран бетімен төмен болса сөнеді
+  else if (!faceDown && screenOn && screenOffS && !gameOn && qrUntil <= now && now - lastAct > screenOffS * 1000UL) screenSleep();
   if (gameOn) return;
   Mood m = face.getMood();
 
@@ -406,7 +556,7 @@ void brain(uint32_t now) {
   if (m == M_NORMAL && now - lastAct > 15000) face.setMood(M_SLEEPY, 0, now);
 
   uint8_t want = (face.getMood() == M_SLEEPY) ? BRIGHT_SLEEP : BRIGHT_NORMAL;
-  if (want != curBright) { curBright = want; gfx->setBrightness(curBright); }
+  if (screenOn && want != curBright) { curBright = want; gfx->setBrightness(curBright); }
 }
 
 // ---------- іске қосу ----------
@@ -471,8 +621,9 @@ void setup() {
   randomSeed(esp_random());
   face.begin(now);
   loadName();
+  loadSettings();
   if (nameW) nameUntil = now + 3500;       // қосылғанда аты-жөнді көрсету
-  applyTheme(0);
+  if (styleSet) applyStyle(); else applyTheme(0);
 }
 
 void loop() {
@@ -482,13 +633,15 @@ void loop() {
     touchFlag = false;
     if (touchOk && touch.getPoint(tx, ty, touch.getSupportTouchPoint()) && now - lastTap > 350) {
       lastTap = now;
-      onTouch(now, tx[0], ty[0]);
+      if (!screenOn) screenWake(now);            // экран сөніп тұрса, бірінші басу тек оятады
+      else onTouch(now, tx[0], ty[0]);
     }
   }
   readImu(now);
   readBattery(now);
   readSerial(now);
   brain(now);
+  if (!screenOn) { delay(20); return; }         // экран сөніп тұр: сызбаймыз, қуат үнемдейміз
   if (!gameOn) drawRing(false);
 
   if (now - lastFrame >= FRAME_MS) {
@@ -496,11 +649,16 @@ void loop() {
     if (gameOn) {
       gameStep(now);
       gameDraw(now);
+    } else if (qrUntil > now) {
+      canvas->fillScreen(0);
+      drawQr();
+      lastAct = now;                             // QR көрсетіліп тұрғанда экран сөнбейді
     } else {
       face.update(now);
       canvas->fillScreen(0);
       face.draw(canvas, CANVAS_X, CANVAS_Y);
       if (clockUntil > now) drawClock();
+      else if (focusUntil > now) drawFocus();
       else if (nameUntil > now) drawName();
 #if ENABLE_PC_CONTROL
       if (pcMode) canvas->fillCircle(CANVAS_W / 2, 8, 6, pc.connected ? face.colAcc : dim565(face.colAcc, 0.3f));
