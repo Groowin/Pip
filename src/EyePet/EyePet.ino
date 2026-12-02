@@ -13,6 +13,7 @@
 //   төменгі сол жағы ........ келесі түс тақырыбы
 //   төменгі ортасы .......... минимал режимді қосу/өшіру
 //   төменгі оң жағы ......... ойынды бастау / ойыннан шығу
+//   ең жоғарғы жиек (y<48) ... сол жағы Bluetooth, оң жағы Wi-Fi қосу/өшіру (экранда 2 сек жазу шығады)
 // ОЙЫН: платаны еңкейтіп, сақинаны жарқыраған нүктеге жеткіз. 20 секунд.
 
 #include <Arduino.h>
@@ -27,7 +28,9 @@
 #include "SensorQMI8658.hpp"
 #include "TouchDrvCSTXXX.hpp"
 #include <Preferences.h>
+#include <stdarg.h>
 #include "Face.h"
+#include "LinkUtil.h"
 
 // ================= БАПТАУЛАР =================
 #define BRIGHT_NORMAL   120      // экран жарықтығы 0..255 (азырақ = аккумулятор ұзағырақ)
@@ -48,9 +51,13 @@
 // Компьютерді блютуз арқылы басқару (дыбыс, play/pause). 1 = қосу.
 // PcControl.h құрастырудан өткен, бірақ платада тексерілмеген; алдымен 0 күйінде негізгі код жұмыс істесін.
 #define ENABLE_PC_CONTROL 0
+
+// Телефонмен BLE байланысы (Android Chrome, бет: link/index.html). 1 = қосу.
+// ENABLE_PC_CONTROL 1 болса, ENABLE_LINK 0 болуы керек: екеуі бір BLE стегін қолданады.
+#define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "1.1.0"
+#define FW_VERSION  "1.2.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -69,6 +76,9 @@ Arduino_Canvas *canvas = new Arduino_Canvas(CANVAS_W, CANVAS_H, gfx, CANVAS_X, C
 #if ENABLE_PC_CONTROL
 #include "PcControl.h"
 PcControl pc;
+#endif
+#if ENABLE_LINK
+#include "Link.h"
 #endif
 
 XPowersPMU power;
@@ -225,6 +235,167 @@ void drawClock() {
   canvas->setTextSize(6);
   canvas->setCursor((CANVAS_W - 5 * 36) / 2, my - 24);
   canvas->print(b);
+  if (wxKnown) {                                       // температура (телефоннан келген соңғы мән)
+    char w[12];
+    snprintf(w, sizeof(w), "%d C", wxTemp);
+    canvas->fillRect(60, 24, CANVAS_W - 120, 30, 0);
+    canvas->setTextSize(3);
+    canvas->setCursor((CANVAS_W - (int)strlen(w) * 18) / 2, 28);
+    canvas->print(w);
+  }
+}
+
+// ---------- Link: радио (BLE/Wi-Fi), телефоннан уақыт, ауа райы, хабарлама ----------
+#if ENABLE_LINK
+Link phoneLink;
+#endif
+bool bleEnabled = true, wifiEnabled = false;
+char tzStr[40] = TZ_STRING;
+uint32_t timeSyncAt = 0;            // millis(): соңғы сәтті уақыт синхроны (0 = әлі болмады)
+// Wi-Fi: SSID/құпия сөз NVS жадында сақталады (репозиторийде емес). Сәтті болса NTP-мен уақыт алып, Wi-Fi өшеді.
+volatile uint8_t wifiState = 0;     // 0 бос, 1 жүріп жатыр, 2 сәтті, 3 қате
+uint32_t wifiNextAt = 0;            // 0 = жоспарланбаған
+// ауа райы (телефоннан келеді)
+bool wxKnown = false, wxFx = true;
+int wxCode = 0, wxTemp = 0;
+uint8_t wxKind = 0;                 // 0 ашық, 1 бұлтты, 2 жаңбыр, 3 қар, 4 тұман
+uint32_t wxAt = 0;
+// хабарлама белгісі
+uint8_t notifN = 0;
+uint32_t notifAt = 0;
+// экрандағы қысқа жазу (Bluetooth/Wi-Fi ауыстырғанда)
+uint32_t toastUntil = 0;
+char toastTxt[12] = "";
+
+// Жауап: Serial-ға да, телефонға да (BLE) жіберіледі
+struct Reply {
+  void println(const char *s) {
+    Serial.println(s);
+#if ENABLE_LINK
+    phoneLink.send(String(s));
+#endif
+  }
+  void printf(const char *fmt, ...) {
+    char b[200];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(b, sizeof(b), fmt, ap);
+    va_end(ap);
+    size_t n = strlen(b);
+    while (n && (b[n - 1] == '\n' || b[n - 1] == '\r')) b[--n] = 0;
+    println(b);
+  }
+} reply;
+
+void applyBle(bool on) {
+  bleEnabled = on;
+#if ENABLE_LINK
+  if (on) phoneLink.begin("EyePet"); else phoneLink.end();
+#endif
+}
+void applyTz(int offMin) {
+  tzFromOffset(offMin, tzStr, sizeof(tzStr));
+  setenv("TZ", tzStr, 1);
+  tzset();
+}
+struct WifiJob { char ssid[33]; char pass[65]; char tz[40]; };
+void wifiTask(void *arg) {
+  WifiJob *j = (WifiJob *)arg;
+  uint8_t res = 3;
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(j->ssid, j->pass);
+  uint32_t t0 = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - t0 < 12000) vTaskDelay(200 / portTICK_PERIOD_MS);
+  if (WiFi.status() == WL_CONNECTED) {
+    configTzTime(j->tz, "pool.ntp.org", "time.google.com");
+    struct tm t;
+    if (getLocalTime(&t, 6000)) res = 2;
+  }
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);
+  delete j;
+  wifiState = res;
+  vTaskDelete(NULL);
+}
+void wifiSyncStart(uint32_t now) {
+  if (wifiState == 1) return;
+  String s = prefs.getString("wss", ""), p = prefs.getString("wsp", "");
+  wifiNextAt = now + 6UL * 3600UL * 1000UL;            // келесі автоматты синхрон: 6 сағаттан кейін
+  if (!s.length() || s.length() > 32 || p.length() > 64) { wifiState = 3; return; }
+  WifiJob *j = new WifiJob();
+  strlcpy(j->ssid, s.c_str(), sizeof(j->ssid));
+  strlcpy(j->pass, p.c_str(), sizeof(j->pass));
+  strlcpy(j->tz, tzStr, sizeof(j->tz));
+  wifiState = 1;
+  if (xTaskCreate(wifiTask, "wifisync", 6144, j, 1, NULL) != pdPASS) { delete j; wifiState = 3; }
+}
+void showToast(const char *t, uint32_t now) {
+  strlcpy(toastTxt, t, sizeof(toastTxt));
+  toastUntil = now + 2000;
+}
+void toggleBle(uint32_t now) {
+  prefs.putBool("ble", !bleEnabled);
+  applyBle(!bleEnabled);
+  showToast(bleEnabled ? "BT ON" : "BT OFF", now);
+  face.wink(now);
+}
+void toggleWifi(uint32_t now) {
+  wifiEnabled = !wifiEnabled;
+  prefs.putBool("wifi", wifiEnabled);
+  wifiNextAt = wifiEnabled ? now : 0;
+  showToast(wifiEnabled ? "WIFI ON" : "WIFI OFF", now);
+  face.wink(now);
+}
+
+// Жаңбыр/қар бөлшектері (көздің үстінен өтеді)
+#define DROP_N 18
+struct Drop { int16_t x, y; };
+Drop drops[DROP_N];
+bool dropsInit = false;
+bool wxFxActive(uint32_t now) {
+  return wxFx && wxKnown && (wxKind == 2 || wxKind == 3) && now - wxAt < 3UL * 3600UL * 1000UL;
+}
+void drawFx() {
+  if (!dropsInit) {
+    for (int i = 0; i < DROP_N; i++) { drops[i].x = rand() % CANVAS_W; drops[i].y = rand() % CANVAS_H; }
+    dropsInit = true;
+  }
+  bool rain = (wxKind == 2);
+  uint16_t col = dim565(face.colAcc, rain ? 0.55f : 0.9f);
+  for (int i = 0; i < DROP_N; i++) {
+    Drop &d = drops[i];
+    d.y += rain ? (9 + (i % 5)) : (2 + (i % 3));
+    if (d.y > CANVAS_H) { d.y = -(rand() % 40); d.x = 6 + rand() % (CANVAS_W - 12); }
+    if (d.y < 0 || d.y > CANVAS_H - 14) continue;               // шекарадан шықпау
+    if (rain) canvas->drawLine(d.x, d.y, d.x - 2, d.y + 10, col);
+    else {
+      int sx = d.x + (int)(4 * sinf((d.y + i * 17) / 14.0f));
+      if (sx > 4 && sx < CANVAS_W - 4) canvas->fillCircle(sx, d.y, 2, col);
+    }
+  }
+}
+// Күй көрсеткіштері: BT/Wi-Fi нүктелері, хабарлама саны, қысқа жазу
+void drawHud(uint32_t now) {
+#if ENABLE_LINK
+  if (bleEnabled) canvas->fillCircle(CANVAS_W / 2 - 10, 8, 4, phoneLink.connected ? face.colAcc : dim565(face.colAcc, 0.3f));
+#endif
+  if (wifiEnabled) canvas->fillCircle(CANVAS_W / 2 + 10, 8, 4, wifiState == 1 ? face.colAcc : dim565(face.colAcc, 0.3f));
+  if (notifN) {
+    char b[4];
+    snprintf(b, sizeof(b), "%d", (int)notifN);
+    canvas->fillCircle(CANVAS_W - 30, 30, 18, face.colAcc);
+    canvas->setTextColor(0);
+    canvas->setTextSize(2);
+    canvas->setCursor(CANVAS_W - 30 - (int)strlen(b) * 6, 22);
+    canvas->print(b);
+  }
+  if (toastUntil > now) {
+    canvas->fillRect(70, 26, CANVAS_W - 140, 30, 0);
+    canvas->setTextColor(face.colAcc);
+    canvas->setTextSize(3);
+    canvas->setCursor((CANVAS_W - (int)strlen(toastTxt) * 18) / 2, 30);
+    canvas->print(toastTxt);
+  }
 }
 
 // ---------- аты-жөн және Serial командалары ----------
@@ -238,6 +409,13 @@ void drawClock() {
 //   qr N HEX         -> QR модульдері (N x N, жолдар бойынша биттер), 20 секунд көрсетеді; qrclear
 //   set screenoff S  -> экран S секундтан кейін сөнеді (0 = сөнбейді)
 //   stats            -> фокус, таймер, стиль, QR күйі
+//   (төмендегілер BLE арқылы телефоннан да келеді, жауап BLE-ге де жіберіледі)
+//   time EPOCH OFFSETMIN -> UTC секунд және UTC-ден ығысу (минут); сағатты орнатады
+//   radio            -> ble/wifi күйі
+//   set ble 0|1      -> Bluetooth қосу/өшіру (жадта сақталады); set wifi 0|1 -> Wi-Fi уақыт синхроны
+//   wifiset HEXSSID HEXPASS -> Wi-Fi деректері (UTF-8 HEX, бос құпия сөз "-"); wififorget; wifisync
+//   weather WMOCODE TEMP -> ауа райы (жаңбыр/қар бөлшектері, сағат кезінде температура); set wxfx 0|1
+//   notif N          -> хабарлама саны (0..99), артса, Pip таңғалады
 static int hexVal(char c) {
   if (c >= '0' && c <= '9') return c - '0';
   if (c >= 'A' && c <= 'F') return c - 'A' + 10;
@@ -286,6 +464,10 @@ void loadSettings() {
     stR = prefs.getUChar("sr", 127); stG = prefs.getUChar("sg", 232); stB = prefs.getUChar("sb", 255);
     stE = prefs.getUChar("se", 0) % 4; stA = prefs.getUChar("sa", 0) % 3;
   }
+  bleEnabled = prefs.getBool("ble", true);
+  wifiEnabled = prefs.getBool("wifi", false);
+  wxFx = prefs.getBool("wxfx", true);
+  if (prefs.getUChar("tzset", 0) == 1) applyTz(prefs.getShort("tzoff", 300));
   qrN = prefs.getUChar("qn", 0);
   size_t nb = ((size_t)qrN * qrN + 7) / 8;
   if (qrN < 1 || qrN > QR_MAXN || prefs.getBytesLength("qb") != nb) qrN = 0;
@@ -340,85 +522,154 @@ void cycleCard(uint32_t now) {
 void handleLine(String line, uint32_t now) {
   line.trim();
   if (line == "hello") {
-    Serial.println("EYEPET " FW_VERSION);
+    reply.println("EYEPET " FW_VERSION);
   } else if (line == "status") {
-    Serial.printf("OK status name=%d joy=%.0f bat=%d theme=%d\n", (int)(nameW > 0), joy, batPct, themeIdx);
+    reply.printf("OK status name=%d joy=%.0f bat=%d theme=%d\n", (int)(nameW > 0), joy, batPct, themeIdx);
   } else if (line == "showname") {
     nameUntil = now + 4000;
-    Serial.println("OK showname");
+    reply.println("OK showname");
   } else if (line == "clearname") {
     prefs.remove("nw16"); prefs.remove("nh16"); prefs.remove("nb");
     nameW = nameH = 0;
-    Serial.println("OK clearname");
+    reply.println("OK clearname");
   } else if (line.startsWith("namebmp ")) {
     int sp1 = line.indexOf(' ', 8), sp2 = sp1 < 0 ? -1 : line.indexOf(' ', sp1 + 1);
-    if (sp1 < 0 || sp2 < 0) { Serial.println("ERR format"); return; }
+    if (sp1 < 0 || sp2 < 0) { reply.println("ERR format"); return; }
     int w = line.substring(8, sp1).toInt(), h = line.substring(sp1 + 1, sp2).toInt();
     size_t n = ((size_t)(w + 7) / 8) * h;
-    if (w < 1 || h < 1 || w > NAME_MAXW || h > NAME_MAXH) { Serial.println("ERR size"); return; }
-    if ((size_t)(line.length() - sp2 - 1) != n * 2) { Serial.println("ERR length"); return; }
+    if (w < 1 || h < 1 || w > NAME_MAXW || h > NAME_MAXH) { reply.println("ERR size"); return; }
+    if ((size_t)(line.length() - sp2 - 1) != n * 2) { reply.println("ERR length"); return; }
     for (size_t i = 0; i < n; i++) {
       int hi = hexVal(line[sp2 + 1 + i * 2]), lo = hexVal(line[sp2 + 2 + i * 2]);
-      if (hi < 0 || lo < 0) { Serial.println("ERR hex"); return; }
+      if (hi < 0 || lo < 0) { reply.println("ERR hex"); return; }
       nameBmp[i] = (uint8_t)((hi << 4) | lo);
     }
     nameW = (uint16_t)w; nameH = (uint16_t)h;
     prefs.putUShort("nw16", nameW);
     prefs.putUShort("nh16", nameH);
-    if (prefs.putBytes("nb", nameBmp, n) != n) { Serial.println("ERR save"); return; }
+    if (prefs.putBytes("nb", nameBmp, n) != n) { reply.println("ERR save"); return; }
     nameUntil = now + 4000;
     screenWake(now);
-    Serial.printf("OK namebmp %d %d\n", w, h);
+    reply.printf("OK namebmp %d %d\n", w, h);
   } else if (line == "style reset") {
     styleSet = false; stE = stA = 0; prefs.putUChar("ss", 0);
     face.eyeShape = 0; face.accessory = 0;
     applyTheme(0);
-    Serial.println("OK style reset");
+    reply.println("OK style reset");
   } else if (line.startsWith("style ")) {
     int r, g, b, e, a;
     if (sscanf(line.c_str() + 6, "%d %d %d %d %d", &r, &g, &b, &e, &a) != 5 ||
         r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255 || e < 0 || e > 3 || a < 0 || a > 2) {
-      Serial.println("ERR style"); return;
+      reply.println("ERR style"); return;
     }
     stR = r; stG = g; stB = b; stE = e; stA = a; styleSet = true;
     prefs.putUChar("sr", stR); prefs.putUChar("sg", stG); prefs.putUChar("sb", stB);
     prefs.putUChar("se", stE); prefs.putUChar("sa", stA); prefs.putUChar("ss", 1);
     applyStyle();
     screenWake(now);
-    Serial.println("OK style");
+    reply.println("OK style");
   } else if (line.startsWith("qr ")) {
     int sp = line.indexOf(' ', 3);
-    if (sp < 0) { Serial.println("ERR format"); return; }
+    if (sp < 0) { reply.println("ERR format"); return; }
     int n = line.substring(3, sp).toInt();
-    if (n < 1 || n > QR_MAXN) { Serial.println("ERR size"); return; }
+    if (n < 1 || n > QR_MAXN) { reply.println("ERR size"); return; }
     size_t nb = ((size_t)n * n + 7) / 8;
-    if ((size_t)(line.length() - sp - 1) != nb * 2) { Serial.println("ERR length"); return; }
+    if ((size_t)(line.length() - sp - 1) != nb * 2) { reply.println("ERR length"); return; }
     for (size_t i = 0; i < nb; i++) {
       int hi = hexVal(line[sp + 1 + i * 2]), lo = hexVal(line[sp + 2 + i * 2]);
-      if (hi < 0 || lo < 0) { Serial.println("ERR hex"); return; }
+      if (hi < 0 || lo < 0) { reply.println("ERR hex"); return; }
       qrBits[i] = (uint8_t)((hi << 4) | lo);
     }
     qrN = (uint8_t)n;
     prefs.putUChar("qn", qrN);
-    if (prefs.putBytes("qb", qrBits, nb) != nb) { Serial.println("ERR save"); return; }
+    if (prefs.putBytes("qb", qrBits, nb) != nb) { reply.println("ERR save"); return; }
     qrUntil = now + 20000;
     screenWake(now);
-    Serial.printf("OK qr %d\n", n);
+    reply.printf("OK qr %d\n", n);
   } else if (line == "qrclear") {
     prefs.remove("qn"); prefs.remove("qb"); qrN = 0; qrUntil = 0;
-    Serial.println("OK qrclear");
+    reply.println("OK qrclear");
   } else if (line.startsWith("set screenoff ")) {
     long v = line.substring(14).toInt();
-    if (v < 0 || v > 3600) { Serial.println("ERR range"); return; }
+    if (v < 0 || v > 3600) { reply.println("ERR range"); return; }
     screenOffS = (uint16_t)v;
     prefs.putUShort("soff", screenOffS);
-    Serial.printf("OK set screenoff %ld\n", v);
+    reply.printf("OK set screenoff %ld\n", v);
+  } else if (line.startsWith("time ")) {
+    int sp = line.indexOf(' ', 5);
+    if (sp < 0) { reply.println("ERR format"); return; }
+    long ep = line.substring(5, sp).toInt();
+    int off = line.substring(sp + 1).toInt();
+    if (ep < 1700000000L || off < -720 || off > 840) { reply.println("ERR time"); return; }
+    struct timeval tv = {(time_t)ep, 0};
+    settimeofday(&tv, NULL);
+    applyTz(off);
+    prefs.putShort("tzoff", (int16_t)off);
+    prefs.putUChar("tzset", 1);
+    timeSyncAt = now;
+    reply.println("OK time");
+  } else if (line == "radio") {
+#if ENABLE_LINK
+    int conn = (int)phoneLink.connected;
+#else
+    int conn = 0;
+#endif
+    reply.printf("OK radio ble=%d wifi=%d conn=%d wcreds=%d wstate=%d synced=%d tz=%s\n",
+                 (int)bleEnabled, (int)wifiEnabled, conn, (int)(prefs.getString("wss", "").length() > 0),
+                 (int)wifiState, (int)(timeSyncAt != 0), tzStr);
+  } else if (line == "set ble 0" || line == "set ble 1") {
+    bool on = line.endsWith("1");
+    prefs.putBool("ble", on);
+    reply.println(on ? "OK ble 1" : "OK ble 0");
+    if (!on) delay(200);                                  // жауап кетіп үлгеруі үшін, содан кейін ажыратады
+    applyBle(on);
+  } else if (line == "set wifi 0" || line == "set wifi 1") {
+    wifiEnabled = line.endsWith("1");
+    prefs.putBool("wifi", wifiEnabled);
+    wifiNextAt = wifiEnabled ? now : 0;
+    reply.println(wifiEnabled ? "OK wifi 1" : "OK wifi 0");
+  } else if (line.startsWith("wifiset ")) {
+    int sp = line.indexOf(' ', 8);
+    if (sp < 0) { reply.println("ERR format"); return; }
+    uint8_t sb[40], pb[72];
+    int sn = hexDecode(line.c_str() + 8, sp - 8, sb, 32);
+    int pn = hexDecode(line.c_str() + sp + 1, line.length() - sp - 1, pb, 64);
+    if (sn < 1 || pn < 0) { reply.println("ERR wifiset"); return; }
+    sb[sn] = 0; pb[pn] = 0;
+    prefs.putString("wss", (const char *)sb);
+    prefs.putString("wsp", (const char *)pb);
+    reply.println("OK wifiset");
+  } else if (line == "wififorget") {
+    prefs.remove("wss"); prefs.remove("wsp");
+    reply.println("OK wififorget");
+  } else if (line == "wifisync") {
+    if (!prefs.getString("wss", "").length()) { reply.println("ERR no wifi creds"); return; }
+    wifiSyncStart(now);
+    reply.println("OK wifisync start");
+  } else if (line.startsWith("weather ")) {
+    int code, t;
+    if (sscanf(line.c_str() + 8, "%d %d", &code, &t) != 2 || code < 0 || code > 99 || t < -99 || t > 99) {
+      reply.println("ERR weather"); return;
+    }
+    wxCode = code; wxTemp = t; wxKind = wxKindFromCode(code); wxKnown = true; wxAt = now;
+    reply.println("OK weather");
+  } else if (line == "set wxfx 0" || line == "set wxfx 1") {
+    wxFx = line.endsWith("1");
+    prefs.putBool("wxfx", wxFx);
+    reply.println(wxFx ? "OK wxfx 1" : "OK wxfx 0");
+  } else if (line.startsWith("notif ")) {
+    int n = line.substring(6).toInt();
+    if (n < 0 || n > 99) { reply.println("ERR notif"); return; }
+    if (n > (int)notifN) { screenWake(now); face.setMood(M_SURPRISED, 2200, now); }
+    notifN = (uint8_t)n;
+    notifAt = now;
+    reply.println("OK notif");
   } else if (line == "stats") {
-    Serial.printf("OK stats focus=%u screenoff=%u qr=%d name=%d style=%d,%d,%d,%d,%d fw=%s\n",
+    reply.printf("OK stats focus=%u screenoff=%u qr=%d name=%d style=%d,%d,%d,%d,%d fw=%s\n",
                   (unsigned)focusTotal, (unsigned)screenOffS, (int)qrN, (int)(nameW > 0),
                   styleSet ? stR : 127, styleSet ? stG : 232, styleSet ? stB : 255, (int)stE, (int)stA, FW_VERSION);
   } else if (line.length()) {
-    Serial.println("ERR unknown");
+    reply.println("ERR unknown");
   }
 }
 void readSerial(uint32_t now) {
@@ -432,6 +683,21 @@ void readSerial(uint32_t now) {
       serialLine = "";
     }
   }
+}
+
+// BLE-ден келген командаларды орындау және Wi-Fi синхронының нәтижесін хабарлау
+void linkTick(uint32_t now) {
+#if ENABLE_LINK
+  String l;
+  while (phoneLink.pop(l)) handleLine(l, now);
+#endif
+  if (wifiState >= 2) {
+    if (wifiState == 2) { timeSyncAt = now; reply.println("OK wifisync done"); }
+    else reply.println("ERR wifisync failed");
+    wifiState = 0;
+  }
+  if (wifiEnabled && wifiState == 0 && wifiNextAt && now >= wifiNextAt) wifiSyncStart(now);
+  if (notifN && now - notifAt > 1800000UL) notifN = 0;      // 30 минуттан кейін белгі өздігінен кетеді
 }
 
 // ---------- оқиғалар ----------
@@ -473,6 +739,10 @@ void togglePc(uint32_t now) {
 void onTouch(uint32_t now, int x, int y) {
   lastAct = now;
   if (gameOn) { if (y > 380 && x > 311) gameEnd(now); return; }
+  if (y < 48 && x >= 163 && x < 303) {          // ең жоғарғы жиек: сол = Bluetooth, оң = Wi-Fi
+    if (x < 233) toggleBle(now); else toggleWifi(now);
+    return;
+  }
   if (y < 110) {
     if (x < 233) clockUntil = now + 4000; else togglePc(now);
     return;
@@ -624,6 +894,8 @@ void setup() {
   loadSettings();
   if (nameW) nameUntil = now + 3500;       // қосылғанда аты-жөнді көрсету
   if (styleSet) applyStyle(); else applyTheme(0);
+  if (bleEnabled) applyBle(true);
+  if (wifiEnabled) wifiNextAt = now + 5000;
 }
 
 void loop() {
@@ -640,6 +912,7 @@ void loop() {
   readImu(now);
   readBattery(now);
   readSerial(now);
+  linkTick(now);
   brain(now);
   if (!screenOn) { delay(20); return; }         // экран сөніп тұр: сызбаймыз, қуат үнемдейміз
   if (!gameOn) drawRing(false);
@@ -660,6 +933,8 @@ void loop() {
       if (clockUntil > now) drawClock();
       else if (focusUntil > now) drawFocus();
       else if (nameUntil > now) drawName();
+      if (wxFxActive(now)) drawFx();
+      drawHud(now);
 #if ENABLE_PC_CONTROL
       if (pcMode) canvas->fillCircle(CANVAS_W / 2, 8, 6, pc.connected ? face.colAcc : dim565(face.colAcc, 0.3f));
 #endif

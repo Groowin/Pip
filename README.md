@@ -52,3 +52,16 @@ Tools: ESP32S3 Dev Module, Flash Size 32MB, Partition Scheme `32M Flash (4.8MB A
 - `style R G B E A` - түс, көз пішіні E (0..3), аксессуар A (0..2); `style reset`
 - `qr N HEX` - N x N модуль, жолдар бойынша, ең үлкен бит бірінші; `qrclear`
 - `set screenoff S` - экран S секундтан кейін сөнеді (0 = сөнбейді)
+
+## 1.2.0-dev: телефонмен байланыс (Bluetooth)
+**Күйі: платада және құрастырғышта әлі сыналмаған.** Прошивканы Arduino IDE-мен өзің құрастыр (`firmware/` ішіндегі `.bin` әлі 1.1.0).
+
+- `link/index.html` - Android Chrome (немесе компьютердегі Chrome/Edge) арқылы Pip-ке қосылу беті. Сайт адресі: `.../link/`.
+- Қосылғанда уақыт автоматты жіберіледі (платада сағат батареясы жоқ). Қала бойынша ауа райы жіберіледі (Open-Meteo, кілт керек емес).
+- Bluetooth және Wi-Fi қосу/өшіру: бет арқылы немесе Pip экранының ең жоғарғы жиегін басып (сол жағы = Bluetooth, оң жағы = Wi-Fi). Жағдай жадта сақталады.
+- Wi-Fi тек уақыт синхроны үшін (қосылып, NTP алып, өшеді; қосулы болса, 6 сағат сайын). SSID/құпия сөз Pip жадында, репозиторийде емес.
+- Хабарлама белгісі: `notif N` командасы. Android хабарламаларын веб-бет оқи алмайды, ол үшін кейін Android қолданба керек.
+- Барлық Serial командалары BLE арқылы да жұмыс істейді (аты-жөн, Studio, QR, экран таймері).
+- `ENABLE_LINK 1` (әдепкі). `ENABLE_PC_CONTROL` пен бірге қоспа, екеуі бір BLE стегін қолданады.
+
+Жаңа командалар: `time EPOCH OFFSETMIN`, `radio`, `set ble 0|1`, `set wifi 0|1`, `wifiset HEXSSID HEXPASS`, `wififorget`, `wifisync`, `weather WMOCODE TEMP`, `set wxfx 0|1`, `notif N`.
