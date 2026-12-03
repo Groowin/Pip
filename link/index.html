@@ -81,6 +81,24 @@
   </section>
 
   <section>
+    <h2>Дыбыс</h2>
+    <div class="row">
+      <label for="vol">Деңгей:</label>
+      <input id="vol" type="range" min="0" max="100" step="5" value="55" disabled>
+      <span id="volv">55</span>
+    </div>
+    <div class="row">
+      <select id="sndSel" disabled>
+        <option value="0">Қосылу әуені</option><option value="1">Pip чирік</option><option value="3">Деңгей көтерілді</option>
+        <option value="4">Оятқыш</option><option value="5">Таймер</option><option value="6">Жұмыс басталды</option>
+        <option value="7">Демалыс</option><option value="8">Хабарлама</option><option value="9">Рекорд</option>
+      </select>
+      <button id="btnSnd" disabled>Тыңдау</button>
+    </div>
+    <p class="hint">0 = дыбыссыз. Түнде (22:00–07:00) дыбыс екі есе тыныштау. Pip-ті басқанда кездейсоқ нота шығады, ойында әр ұпайға тон биіктейді.</p>
+  </section>
+
+  <section>
     <h2>Фокус (Pomodoro)</h2>
     <div class="row">
       <input id="pw" type="number" min="1" max="180" value="25" inputmode="numeric" aria-label="Жұмыс минуты">
@@ -190,7 +208,7 @@ const RXC = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";   // телефон -> Pip
 const TXC = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";   // Pip -> телефон (notify)
 const $ = (id) => document.getElementById(id);
 const CTRL = ["btnTime","btnWx","btnFxOn","btnFxOff","btnBleOff","btnWifiOn","btnWifiOff","btnRadio",
-              "btnWifiSave","btnWifiSync","btnWifiForget","sOff","sAod","btnLife","btnTimer","btnTimerOff","btnAlarm","btnAlarmOff","btnBreathe","btnStop","sAcc","sClk","btnPomo","btnPomoOff","btnN3","btnN0","btnHello","btnDisc"];
+              "btnWifiSave","btnWifiSync","btnWifiForget","sOff","sAod","btnLife","btnTimer","btnTimerOff","btnAlarm","btnAlarmOff","btnBreathe","btnStop","sAcc","sClk","btnPomo","btnPomoOff","vol","sndSel","btnSnd","btnN3","btnN0","btnHello","btnDisc"];
 let dev = null, rx = null, tx = null, queue = Promise.resolve(), inbuf = "";
 
 function log(msg, cls) {
@@ -345,6 +363,9 @@ $("btnAlarm").onclick = () => { const v = $("atime").value.split(":"); if (v.len
 $("btnAlarmOff").onclick = () => send("alarm off");
 $("btnBreathe").onclick = () => send("breathe");
 $("btnStop").onclick = () => send("stop");
+$("vol").oninput = () => { $("volv").textContent = $("vol").value; };
+$("vol").onchange = () => send("vol " + $("vol").value);
+$("btnSnd").onclick = () => send("snd " + $("sndSel").value);
 $("btnPomo").onclick = () => { const w = Math.max(1, Math.min(180, parseInt($("pw").value, 10) || 25)), b = Math.max(1, Math.min(60, parseInt($("pb").value, 10) || 5)); send("pomo start " + w + " " + b); };
 $("btnPomoOff").onclick = () => send("pomo stop");
 $("sClk").onchange = () => send("set clock " + $("sClk").value);

@@ -34,6 +34,7 @@
 #include "Stroke.h"
 #include "Glyphs.h"
 #include "Life.h"
+#include "Sound.h"
 
 // ================= БАПТАУЛАР =================
 #define BRIGHT_NORMAL   120      // экран жарықтығы 0..255 (азырақ = аккумулятор ұзағырақ)
@@ -60,7 +61,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "1.6.0-dev"
+#define FW_VERSION  "1.7.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -164,6 +165,7 @@ void gameEnd(uint32_t now) {
     gBest = (uint32_t)gscore;
     prefs.putUInt("gbest", gBest);
     snprintf(tb, sizeof(tb), "best %d", gscore);
+    if (gscore > 0) soundPlay(SND_FANFARE);
   } else {
     snprintf(tb, sizeof(tb), "%d", gscore);
   }
@@ -177,7 +179,7 @@ void gameStep(uint32_t now) {
   gpx = max(20.0f, min((float)CANVAS_W - 20, gpx));
   gpy = max(20.0f, min((float)CANVAS_H - 20, gpy));
   float ddx = gpx - gsx, ddy = gpy - gsy;
-  if (ddx * ddx + ddy * ddy < 28.0f * 28.0f) { gscore++; gameSpawn(); }
+  if (ddx * ddx + ddy * ddy < 28.0f * 28.0f) { gscore++; soundScore(gscore); gameSpawn(); }
   if (now > gend) gameEnd(now);
 }
 void gameDraw(uint32_t now) {
@@ -566,6 +568,7 @@ void bondAdd(uint32_t pts, uint32_t now) {
     showToast(b, now);
     toastUntil = now + 3500;
     face.setMood(M_HAPPY, 4000, now);
+    soundPlay(SND_UP);
     prefs.putUInt("bxp", bondXp);
     bondSavedXp = bondXp;
     bondSaveAt = now;
@@ -579,7 +582,8 @@ void bondSaveTick(uint32_t now) {
   }
 }
 void saveDayLog() { prefs.putBytes("dlog", &dayLog, sizeof(dayLog)); }
-void startRing(uint32_t now) {
+void startRingSnd(uint32_t now, int snd) {
+  soundPlay(snd);
   ringing = true;
   ringUntil = now + 60000;
   breatheOn = false;
@@ -587,7 +591,9 @@ void startRing(uint32_t now) {
   screenWake(now);
   face.setMood(M_SURPRISED, 60000, now);
 }
+void startRing(uint32_t now) { startRingSnd(now, SND_ALARM); }
 void stopRing(uint32_t now) {
+  soundStop();
   ringing = false;
   face.setMood(M_HAPPY, 1500, now);
 }
@@ -626,7 +632,7 @@ void lifeTick(uint32_t now) {
       reply.println("EVT pomo work");
     }
     pomoEnd = now + pomoLen;
-    startRing(now);
+    startRingSnd(now, pomoPhase ? SND_BREAK : SND_WORK);
     ringUntil = now + 8000;                            // Pomodoro дабылы қысқа
   }
   if (breatheOn && now - breatheStart >= 19000UL * BREATHE_CYCLES) {
@@ -818,6 +824,7 @@ void loadSettings() {
   focusTotal = prefs.getUInt("ftot", 0);
   clockStyle = prefs.getUChar("clk", 0) % 3;
   gBest = prefs.getUInt("gbest", 0);
+  soundSetVolume(prefs.getUChar("vol", 55));
   styleSet = prefs.getUChar("ss", 0) == 1;
   if (styleSet) {
     stR = prefs.getUChar("sr", 127); stG = prefs.getUChar("sg", 232); stB = prefs.getUChar("sb", 255);
@@ -1095,6 +1102,21 @@ void handleLine(String line, uint32_t now) {
     } else {
       reply.println("ERR pomo");
     }
+  } else if (line == "vol" || line.startsWith("vol ")) {
+    if (line.length() > 4) {
+      int v = line.substring(4).toInt();
+      if (v < 0 || v > 100) { reply.println("ERR vol"); return; }
+      soundSetVolume(v);
+      prefs.putUChar("vol", (uint8_t)v);
+      soundPlay(SND_TAP);
+    }
+    reply.printf("OK vol %d snd=%d\n", (int)sndVol, (int)sndReady);
+  } else if (line.startsWith("snd ")) {
+    int id = line.substring(4).toInt();
+    if (id < 0 || id >= SND_N) { reply.println("ERR snd"); return; }
+    if (id == SND_ALARM || id == SND_TIMER) { startRingSnd(now, id); ringUntil = now + 6000; }
+    else soundPlay(id);
+    reply.printf("OK snd %d\n", id);
   } else if (line.startsWith("set clock ")) {
     int s = line.substring(10).toInt();
     if (s < 0 || s > 2) { reply.println("ERR clock"); return; }
@@ -1123,7 +1145,7 @@ void handleLine(String line, uint32_t now) {
   } else if (line.startsWith("notif ")) {
     int n = line.substring(6).toInt();
     if (n < 0 || n > 99) { reply.println("ERR notif"); return; }
-    if (n > (int)notifN) { screenWake(now); face.setMood(M_SURPRISED, 2200, now); }
+    if (n > (int)notifN) { screenWake(now); face.setMood(M_SURPRISED, 2200, now); soundPlay(SND_NOTIF); }
     notifN = (uint8_t)n;
     notifAt = now;
     reply.println("OK notif");
@@ -1168,6 +1190,7 @@ void onTap(uint32_t now) {
   lastAct = now;
   joy = min(100.0f, joy + 15.0f);
   face.setMood(M_HAPPY, 1800, now);
+  soundPip();
   if (now - lastBondTap > 4000) { lastBondTap = now; bondAdd(1, now); }
 }
 void onShake(uint32_t now) {
@@ -1211,10 +1234,12 @@ void onTouch(uint32_t now, int x, int y) {
   if (weatherUntil > now) { weatherUntil = 0; return; }
   if (gameOn) { if (y > 380 && x > 311) gameEnd(now); return; }
   if (y < 48 && x >= 163 && x < 303) {          // ең жоғарғы жиек: сол = Bluetooth, оң = Wi-Fi
+    soundPlay(SND_TAP);
     if (x < 233) toggleBle(now); else toggleWifi(now);
     return;
   }
   if (y < 110) {
+    soundPlay(SND_TAP);
     if (x < 233) {                                 // 1-басу: сағат, сағат кезінде қайта басу: ауа райы
       if (clockUntil > now) { clockUntil = 0; weatherUntil = now + 6000; }
       else clockUntil = now + 4000;
@@ -1305,6 +1330,7 @@ void brain(uint32_t now) {
   if (m == M_NORMAL && now - lastAct > 15000) face.setMood(M_SLEEPY, 0, now);
 
   uint8_t want = (face.getMood() == M_SLEEPY) ? BRIGHT_SLEEP : BRIGHT_NORMAL;
+  soundSetNight(isNight());
   if (isNight()) want = want / 2 < 8 ? 8 : want / 2;      // түнде жұмсақ
   if (screenOn && !aodOn && want != curBright) { curBright = want; gfx->setBrightness(curBright); }
 }
@@ -1360,6 +1386,7 @@ void setup() {
     Serial.println("WARN: AXP2101 (PMU) not found");
   }
 
+  if (!soundBegin()) Serial.println("WARN: sound init failed");
   initTime();
 #if ENABLE_PC_CONTROL
   pc.begin("EyePet");
@@ -1377,6 +1404,7 @@ void setup() {
   face.accessory = stA;
   if (bleEnabled) applyBle(true);
   if (wifiEnabled) wifiNextAt = now + 5000;
+  soundPlay(SND_BOOT);
 }
 
 void loop() {
