@@ -132,6 +132,7 @@ bool pomoOn = false;
 uint8_t pomoPhase = 0;             // 0 жұмыс, 1 демалыс
 uint8_t pomoDone = 0, pomoW = 25, pomoB = 5;
 uint32_t pomoEnd = 0, pomoLen = 0; // фаза аяқталатын millis() және ұзақтығы (мс)
+uint32_t focusTotal = 0, focusLast = 0;   // фокус минуттары (Life және Pomodoro қолданады)
 uint32_t gBest = 0;                // ойындағы ең жақсы нәтиже
 bool wxKnown = false, wxFx = true;
 int wxCode = 0, wxTemp = 0;
@@ -793,7 +794,7 @@ int aodMin = -1;                   // соңғы салынған минут
 uint8_t stR = 127, stG = 232, stB = 255, stE = 0, stA = 0;   // Studio: түс, көз пішіні, аксессуар
 bool styleSet = false;
 uint8_t qrN = 0, qrBits[(QR_MAXN * QR_MAXN + 7) / 8];        // QR модульдері, жолдар бойынша, ең үлкен бит бірінші
-uint32_t qrUntil = 0, focusUntil = 0, focusStart = 0, faceDownAt = 0, focusTotal = 0, focusLast = 0;
+uint32_t qrUntil = 0, focusUntil = 0, focusStart = 0, faceDownAt = 0;
 bool focusing = false;
 
 void applyStyle() {
