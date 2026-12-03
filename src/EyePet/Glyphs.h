@@ -78,6 +78,21 @@ template <class G> static inline void glyphMoon(G *g, int x, int y, int s, uint1
   }
   glyphPath(g, o, x, y, s, col); glyphPath(g, i, x, y, s, col);
 }
+template <class G> static inline void glyphCloud(G *g, int x, int y, int s, uint16_t col) {
+  StrokePath p;
+  p.pt(.26f, .84f); p.pt(.78f, .84f);
+  p.arc(.78f, .63f, .21f, .21f, .5f * SP_PI, -.5f * SP_PI, 10);
+  p.arc(.52f, .42f, .26f, .26f, 0, -SP_PI, 14);
+  p.arc(.26f, .63f, .21f, .21f, -.5f * SP_PI, -1.5f * SP_PI, 10);
+  glyphPath(g, p, x, y, s, col);
+}
+template <class G> static inline void glyphFog(G *g, int x, int y, int s, uint16_t col) {
+  const float ys[3] = {.25f, .5f, .75f}, x0[3] = {.1f, 0.f, .2f}, x1[3] = {.9f, 1.f, .8f};
+  for (int k = 0; k < 3; k++) {
+    StrokePath r; r.pt(x0[k], ys[k]); r.pt(x1[k], ys[k]);
+    glyphPath(g, r, x, y, s, col);
+  }
+}
 template <class G> static inline void glyphSnow(G *g, int x, int y, int s, uint16_t col) {
   for (int k = 0; k < 3; k++) {
     float a = k * SP_PI / 3;

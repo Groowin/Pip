@@ -54,6 +54,26 @@ static inline int dayStreak(const DayLog &d, uint32_t today) {
   return s;
 }
 
+// ---- таңбалы бүтін сан (температура): -99..999, ортасы cx,cy. Қайтарады: жалпы ені ----
+template <class G>
+static inline int strokeInt(G *g, int cx, int cy, int v, int dw, int dh, int th, uint16_t col) {
+  bool neg = v < 0;
+  if (neg) v = -v;
+  if (v > 999) v = 999;
+  int digs[3], n = 0;
+  do { digs[n++] = v % 10; v /= 10; } while (v > 0 && n < 3);
+  int gap = dw / 4, mw = neg ? dw * 3 / 5 : 0;
+  int total = n * dw + (n - 1) * gap + (neg ? mw + gap : 0);
+  int x = cx - total / 2, y = cy - dh / 2;
+  if (neg) {
+    StrokePath p; p.pt(0, 0); p.pt(1, 0);
+    strokePoly(g, p, x + th / 2, cy, mw - th, 0, th, col);
+    x += mw + gap;
+  }
+  for (int i = n - 1; i >= 0; i--) { strokeDigit(g, digs[i], x, y, dw, dh, th, col); x += dw + gap; }
+  return total;
+}
+
 // ---- бүтін санды жұмсақ сызықты цифрлармен сызу (ортасы cx,cy) ----
 template <class G>
 static inline int strokeNumber(G *g, int cx, int cy, int value, int dw, int dh, int th, uint16_t col) {

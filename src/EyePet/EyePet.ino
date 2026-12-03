@@ -60,7 +60,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "1.5.0-dev"
+#define FW_VERSION  "1.6.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -124,6 +124,15 @@ bool bSeeded = false;
 // ауа райы (телефоннан келеді; drawClock қолданады, сондықтан осы жерде)
 uint32_t tmrEndAt = 0;             // таймер аяқталатын millis(); 0 = таймер жоқ
 void screenWake(uint32_t now);     // алдын ала жариялау (Life блогы қолданады)
+void showToast(const char *t, uint32_t now);
+uint8_t clockStyle = 0;            // 0 сандар, 1 + күні, 2 + секунд сызығы
+uint32_t weatherUntil = 0;         // ауа райы картасы көрінетін мерзім
+// Pomodoro: жұмыс/демалыс циклдері
+bool pomoOn = false;
+uint8_t pomoPhase = 0;             // 0 жұмыс, 1 демалыс
+uint8_t pomoDone = 0, pomoW = 25, pomoB = 5;
+uint32_t pomoEnd = 0, pomoLen = 0; // фаза аяқталатын millis() және ұзақтығы (мс)
+uint32_t gBest = 0;                // ойындағы ең жақсы нәтиже
 bool wxKnown = false, wxFx = true;
 int wxCode = 0, wxTemp = 0;
 uint8_t wxKind = 0;                 // 0 ашық, 1 бұлтты, 2 жаңбыр, 3 қар, 4 тұман
@@ -149,6 +158,15 @@ void gameEnd(uint32_t now) {
   gameOn = false;
   joy = min(100.0f, joy + gscore * 3.0f);
   face.setMood(gscore >= 6 ? M_HAPPY : M_SAD, 2600, now);
+  char tb[12];
+  if ((uint32_t)gscore > gBest) {
+    gBest = (uint32_t)gscore;
+    prefs.putUInt("gbest", gBest);
+    snprintf(tb, sizeof(tb), "best %d", gscore);
+  } else {
+    snprintf(tb, sizeof(tb), "%d", gscore);
+  }
+  showToast(tb, now);
 }
 void gameStep(uint32_t now) {
   float dt = (now - lastGame) / 1000.0f;
@@ -168,12 +186,11 @@ void gameDraw(uint32_t now) {
   canvas->fillCircle((int)gsx, (int)gsy, pr, face.colAcc);
   canvas->fillCircle((int)gpx, (int)gpy, 22, face.colAcc);
   canvas->fillCircle((int)gpx, (int)gpy, 15, 0);
-  char b[16];
-  snprintf(b, sizeof(b), "%d  %d", gscore, (int)max(0, (int)((gend - now) / 1000) + 1));
-  canvas->setTextColor(face.colAcc);
-  canvas->setTextSize(4);
-  canvas->setCursor(CANVAS_W / 2 - (int)strlen(b) * 12, 6);
-  canvas->print(b);
+  strokeNumber(canvas, CANVAS_W / 2, 36, gscore, 22, 40, 4, face.colAcc);
+  int left = gend > now ? (int)(gend - now) : 0;                 // қалған уақыт: жұқа сызық
+  int bw = (int)(180L * left / 20000L);
+  canvas->fillRoundRect(CANVAS_W / 2 - 90, 66, 180, 4, 2, dim565(face.colAcc, 0.2f));
+  if (bw > 3) canvas->fillRoundRect(CANVAS_W / 2 - 90, 66, bw, 4, 2, face.colAcc);
 }
 
 // ---------- көңіл-күй сақинасы (экран шетінде) ----------
@@ -240,6 +257,22 @@ void drawClock() {
   int my = 233 + 112 - CANVAS_Y;
   canvas->fillRect(30, my - 38, CANVAS_W - 60, 76, 0);
   strokeTime(canvas, CANVAS_W / 2, my, 36, 64, 5, face.colAcc, t.tm_hour, t.tm_min);
+  if (clockStyle == 1) {                               // күні: THU 3 DEC
+    static const char *DOW[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+    static const char *MON[] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
+    char d[16];
+    snprintf(d, sizeof(d), "%s %d %s", DOW[t.tm_wday % 7], t.tm_mday, MON[t.tm_mon % 12]);
+    canvas->fillRect(40, my - 62, CANVAS_W - 80, 20, 0);
+    canvas->setTextColor(dim565(face.colAcc, 0.6f));
+    canvas->setTextSize(2);
+    canvas->setCursor((CANVAS_W - (int)strlen(d) * 12) / 2, my - 60);
+    canvas->print(d);
+  } else if (clockStyle == 2) {                        // секунд сызығы
+    int bw = 200, bx0 = (CANVAS_W - bw) / 2, by0 = my - 50;
+    canvas->fillRoundRect(bx0, by0, bw, 4, 2, dim565(face.colAcc, 0.2f));
+    int fw = bw * (t.tm_sec + 1) / 60;
+    canvas->fillRoundRect(bx0, by0, fw, 4, 2, face.colAcc);
+  }
   if (wxKnown) {                                       // температура (телефоннан келген соңғы мән)
     char w[12];
     snprintf(w, sizeof(w), "%d C", wxTemp);
@@ -413,13 +446,70 @@ void drawGlyphs(uint32_t now) {
     else if (wxKind == 3) glyphSnow(canvas, 12, 8, 30, soft);
   }
 }
+// Ауа райы картасы: белгі, температура, қанша минут бұрын жаңартылғаны
+void drawWeather(uint32_t now) {
+  uint16_t c = face.colAcc, d = dim565(c, 0.35f);
+  int cx = CANVAS_W / 2;
+  if (!wxKnown) {
+    glyphCloud(canvas, cx - 36, 40, 72, d);
+    canvas->setTextColor(d);
+    canvas->setTextSize(2);
+    canvas->setCursor(cx - 9 * 6, 150);
+    canvas->print("no weather");
+    canvas->setCursor(cx - 9 * 6, 176);
+    canvas->print("open Link");
+    return;
+  }
+  time_t n = time(nullptr);
+  struct tm t;
+  localtime_r(&n, &t);
+  bool day = t.tm_hour >= 6 && t.tm_hour < 19;
+  int gx = cx - 36, gy = 24, gs = 72;
+  switch (wxKind) {
+    case 0: if (day) glyphSun(canvas, gx, gy, gs, c); else glyphMoon(canvas, gx, gy, gs, c); break;
+    case 2:
+      glyphCloud(canvas, gx, gy - 6, gs - 10, c);
+      for (int k = 0; k < 3; k++) {                    // жаңбыр тамшылары
+        int off = (int)((now / 90 + k * 4) % 12);
+        canvas->drawLine(gx + 18 + k * 16, gy + 62 + off - 6, gx + 14 + k * 16, gy + 72 + off - 6, d);
+      }
+      break;
+    case 3: glyphSnow(canvas, gx, gy, gs, c); break;
+    case 4: glyphFog(canvas, gx, gy, gs, c); break;
+    default: glyphCloud(canvas, gx, gy, gs, c); break;
+  }
+  int w = strokeInt(canvas, cx - 18, 168, wxTemp, 46, 84, 6, c);
+  int ex = cx - 18 + w / 2 + 12;                       // градус белгісі және C
+  for (int k = 5; k <= 7; k++) canvas->drawCircle(ex + 6, 134, k, c);
+  StrokePath cc;
+  cc.arc(.5f, .5f, .5f, .5f, .25f * SP_PI, 1.75f * SP_PI, 16);
+  strokePoly(canvas, cc, ex + 22 + 3, 126 + 3, 34, 78, 6, c);
+  uint32_t ago = (now - wxAt) / 60000UL;
+  char b[20];
+  if (ago < 1) snprintf(b, sizeof(b), "now");
+  else if (ago < 120) snprintf(b, sizeof(b), "%um ago", (unsigned)ago);
+  else snprintf(b, sizeof(b), "%uh ago", (unsigned)(ago / 60));
+  canvas->setTextColor(d);
+  canvas->setTextSize(2);
+  canvas->setCursor(cx - (int)strlen(b) * 6, 236);
+  canvas->print(b);
+}
 // Күй көрсеткіштері: BT/Wi-Fi нүктелері, хабарлама саны, қысқа жазу
 void drawHud(uint32_t now) {
 #if ENABLE_LINK
   if (bleEnabled) canvas->fillCircle(CANVAS_W / 2 - 10, 8, 4, phoneLink.connected ? face.colAcc : dim565(face.colAcc, 0.3f));
 #endif
   if (wifiEnabled) canvas->fillCircle(CANVAS_W / 2 + 10, 8, 4, wifiState == 1 ? face.colAcc : dim565(face.colAcc, 0.3f));
-  if (tmrEndAt) {
+  if (pomoOn) {                                        // Pomodoro: қалған уақыт, жұқа прогресс сызығы, аяқталған сессиялар
+    uint32_t rem = pomoEnd > now ? (pomoEnd - now) / 1000UL : 0;
+    uint16_t pc = pomoPhase ? dim565(face.colAcc, 0.55f) : face.colAcc;
+    strokeTime(canvas, CANVAS_W / 2, 32, 12, 22, 3, pc, (int)(rem / 60) > 99 ? 99 : (int)(rem / 60), (int)(rem % 60));
+    int bw = pomoLen ? (int)(100UL * (pomoLen - (pomoEnd > now ? pomoEnd - now : 0)) / pomoLen) : 0;
+    canvas->fillRoundRect(CANVAS_W / 2 - 50, 52, 100, 3, 1, dim565(face.colAcc, 0.2f));
+    if (bw > 2) canvas->fillRoundRect(CANVAS_W / 2 - 50, 52, bw, 3, 1, pc);
+    int dn = pomoDone ? (int)((pomoDone - 1) % 4) + 1 : 0;
+    for (int i = 0; i < 4; i++) canvas->fillCircle(CANVAS_W / 2 - 18 + i * 12, 64, 3, i < dn ? pc : dim565(face.colAcc, 0.2f));
+  } else if (tmrEndAt) {
     uint32_t rem = (tmrEndAt - now) / 1000UL;
     int hh = rem >= 6000 ? (int)(rem / 3600) : (int)(rem / 60);
     int mm = rem >= 6000 ? (int)((rem % 3600) / 60) : (int)(rem % 60);
@@ -515,6 +605,28 @@ void lifeTick(uint32_t now) {
     tmrEndAt = 0;
     startRing(now);
     reply.println("EVT timer");
+  }
+  if (pomoOn && (int32_t)(now - pomoEnd) >= 0) {
+    if (pomoPhase == 0) {                              // жұмыс сессиясы аяқталды: толық сессия ғана есептеледі
+      focusLast = pomoW;
+      focusTotal += pomoW;
+      prefs.putUInt("ftot", focusTotal);
+      uint32_t today = todayNum();
+      if (today) { dayAdd(dayLog, today, pomoW); saveDayLog(); }
+      bondAdd(pomoW * 2UL, now);
+      pomoDone++;
+      pomoPhase = 1;
+      uint32_t br = (pomoDone % 4 == 0) ? 15UL : pomoB;   // әр 4-сессиядан кейін ұзақ демалыс
+      pomoLen = br * 60000UL;
+      reply.println("EVT pomo break");
+    } else {
+      pomoPhase = 0;
+      pomoLen = pomoW * 60000UL;
+      reply.println("EVT pomo work");
+    }
+    pomoEnd = now + pomoLen;
+    startRing(now);
+    ringUntil = now + 8000;                            // Pomodoro дабылы қысқа
   }
   if (breatheOn && now - breatheStart >= 19000UL * BREATHE_CYCLES) {
     breatheOn = false;
@@ -703,6 +815,8 @@ void loadSettings() {
   alarmM = prefs.getUChar("alm", 0) % 60;
   stA = prefs.getUChar("sa", 0) % 7;
   focusTotal = prefs.getUInt("ftot", 0);
+  clockStyle = prefs.getUChar("clk", 0) % 3;
+  gBest = prefs.getUInt("gbest", 0);
   styleSet = prefs.getUChar("ss", 0) == 1;
   if (styleSet) {
     stR = prefs.getUChar("sr", 127); stG = prefs.getUChar("sg", 232); stB = prefs.getUChar("sb", 255);
@@ -940,10 +1054,10 @@ void handleLine(String line, uint32_t now) {
       snprintf(q, sizeof(q), "%s%u", i ? "," : "", today ? (unsigned)dayGet(dayLog, today, 6 - i) : 0u);
       strlcat(days, q, sizeof(days));
     }
-    reply.printf("OK life lv=%d xp=%u next=%u today=%u streak=%d days=%s timer=%u alarm=%d,%d,%d\n",
+    reply.printf("OK life lv=%d xp=%u next=%u today=%u streak=%d days=%s timer=%u alarm=%d,%d,%d best=%u\n",
                  lvOf(bondXp) + 1, (unsigned)bondXp, (unsigned)lvNextXp(bondXp),
                  today ? (unsigned)dayGet(dayLog, today, 0) : 0u, today ? dayStreak(dayLog, today) : 0, days,
-                 tmrEndAt ? (unsigned)((tmrEndAt - now) / 1000UL) : 0u, (int)alarmOn, (int)alarmH, (int)alarmM);
+                 tmrEndAt ? (unsigned)((tmrEndAt - now) / 1000UL) : 0u, (int)alarmOn, (int)alarmH, (int)alarmM, (unsigned)gBest);
   } else if (line.startsWith("timer ")) {
     long sec = line.substring(6).toInt();
     if (sec < 0 || sec > 86400) { reply.println("ERR timer"); return; }
@@ -959,8 +1073,36 @@ void handleLine(String line, uint32_t now) {
   } else if (line == "breathe") {
     breatheStartNow(now);
     reply.println("OK breathe");
+  } else if (line == "pomo" || line.startsWith("pomo ")) {
+    if (line == "pomo stop") {
+      pomoOn = false;
+      reply.println("OK pomo off");
+    } else if (line.startsWith("pomo start")) {
+      int w = 25, b = 5;
+      if (line.length() > 10) sscanf(line.c_str() + 10, "%d %d", &w, &b);
+      if (w < 1 || w > 180 || b < 1 || b > 60) { reply.println("ERR pomo"); return; }
+      pomoW = (uint8_t)w; pomoB = (uint8_t)b;
+      pomoOn = true; pomoPhase = 0; pomoDone = 0;
+      pomoLen = pomoW * 60000UL;
+      pomoEnd = now + pomoLen;
+      tmrEndAt = 0; breatheOn = false;
+      face.setMood(M_HAPPY, 1500, now);
+      reply.println("OK pomo start");
+    } else if (line == "pomo") {
+      reply.printf("OK pomo on=%d phase=%d left=%u done=%d w=%d b=%d\n", (int)pomoOn, (int)pomoPhase,
+                   pomoOn && pomoEnd > now ? (unsigned)((pomoEnd - now) / 1000UL) : 0u, (int)pomoDone, (int)pomoW, (int)pomoB);
+    } else {
+      reply.println("ERR pomo");
+    }
+  } else if (line.startsWith("set clock ")) {
+    int s = line.substring(10).toInt();
+    if (s < 0 || s > 2) { reply.println("ERR clock"); return; }
+    clockStyle = (uint8_t)s;
+    prefs.putUChar("clk", clockStyle);
+    clockUntil = now + 4000;
+    reply.printf("OK clock %d\n", s);
   } else if (line == "stop") {
-    ringing = false; breatheOn = false; tmrEndAt = 0;
+    ringing = false; breatheOn = false; tmrEndAt = 0; pomoOn = false;
     reply.println("OK stop");
   } else if (line.startsWith("acc ")) {
     int a = line.substring(4).toInt();
@@ -1033,7 +1175,7 @@ void onShake(uint32_t now) {
 }
 // Платаны экранымен төмен қойғаннан кейін көтергенде: фокус уақытын есептейміз
 void onPickUp(uint32_t now) {
-  uint32_t mins = focusing ? (now - focusStart) / 60000UL : 0;
+  uint32_t mins = (focusing && !pomoOn) ? (now - focusStart) / 60000UL : 0;   // Pomodoro кезінде екі рет есептелмейді
   focusing = false;
   if (mins >= 1) {
     focusLast = mins;
@@ -1065,13 +1207,17 @@ void onTouch(uint32_t now, int x, int y) {
   if (ringing) { stopRing(now); return; }
   if (breatheOn) { breatheOn = false; face.setMood(M_HAPPY, 1500, now); return; }
   if (statsUntil > now) { statsUntil = 0; return; }
+  if (weatherUntil > now) { weatherUntil = 0; return; }
   if (gameOn) { if (y > 380 && x > 311) gameEnd(now); return; }
   if (y < 48 && x >= 163 && x < 303) {          // ең жоғарғы жиек: сол = Bluetooth, оң = Wi-Fi
     if (x < 233) toggleBle(now); else toggleWifi(now);
     return;
   }
   if (y < 110) {
-    if (x < 233) clockUntil = now + 4000; else togglePc(now);
+    if (x < 233) {                                 // 1-басу: сағат, сағат кезінде қайта басу: ауа райы
+      if (clockUntil > now) { clockUntil = 0; weatherUntil = now + 6000; }
+      else clockUntil = now + 4000;
+    } else togglePc(now);
     return;
   }
   if (y > 380) {
@@ -1269,6 +1415,10 @@ void loop() {
     } else if (statsUntil > now) {
       canvas->fillScreen(0);
       drawStats(now);
+      lastAct = now;
+    } else if (weatherUntil > now) {
+      canvas->fillScreen(0);
+      drawWeather(now);
       lastAct = now;
     } else {
       face.update(now);
