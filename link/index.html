@@ -27,6 +27,14 @@
   .hint { color:var(--mut); font-size:13px; margin:6px 0 0; }
   #log { height:180px; overflow:auto; background:#0a0e13; border:1px solid var(--line); border-radius:10px; padding:8px; font:12px/1.4 ui-monospace,Menlo,Consolas,monospace; color:#b8c9d6; white-space:pre-wrap; }
   #log .in { color:var(--ok); } #log .out { color:var(--acc); } #log .err { color:var(--bad); }
+  .bars { display:flex; align-items:flex-end; gap:8px; height:84px; margin:10px 0 4px; }
+  .bars div { flex:1; background:#2a3947; border-radius:5px; min-height:3px; }
+  .bars div.today { background:var(--acc); }
+  .meter { height:8px; background:#2a3947; border-radius:4px; overflow:hidden; margin:8px 0; }
+  .meter > i { display:block; height:100%; background:var(--acc); width:0; }
+  .big { font-size:28px; font-weight:700; color:var(--acc); }
+  .kv { display:flex; gap:18px; flex-wrap:wrap; color:var(--mut); font-size:14px; }
+  .kv b { color:var(--fg); font-size:18px; }
   #warn { display:none; border-color:var(--bad); color:var(--bad); }
 </style>
 </head>
@@ -45,6 +53,42 @@
       <button id="btnDisc" disabled>Ажырату</button>
     </div>
     <p class="hint">Pip экранының жоғарғы сол жағын бассаң, Bluetooth қосылады/өшеді. Сол жақтағы нүкте жанып тұрса, Bluetooth қосулы.</p>
+  </section>
+
+  <section>
+    <h2>Өсу және статистика</h2>
+    <div class="row"><span class="big" id="lvTxt">LV -</span><button id="btnLife" disabled>Жаңарту</button></div>
+    <div class="meter"><i id="xpBar"></i></div>
+    <div class="kv"><span>Тәжірибе: <b id="xpTxt">-</b></span><span>Бүгін: <b id="todayTxt">-</b> мин</span><span>Қатар күн: <b id="streakTxt">-</b></span></div>
+    <div class="bars" id="bars" aria-label="Соңғы 7 күндегі фокус минуттары"></div>
+    <p class="hint">Pip-пен ойнасаң және платаны экранымен төмен қойып жұмыс істесең, достық деңгейі өседі. Графикте соңғы 7 күн: оң жақтағысы бүгін. Күн санау үшін уақыт синхрондалған болуы керек.</p>
+  </section>
+
+  <section>
+    <h2>Таймер, оятқыш, тыныс</h2>
+    <div class="row">
+      <input id="tmin" type="number" min="1" max="1440" value="25" inputmode="numeric" aria-label="Таймер минут">
+      <button id="btnTimer" disabled>Таймер бастау</button>
+      <button id="btnTimerOff" disabled>Тоқтату</button>
+    </div>
+    <div class="row">
+      <input id="atime" type="time" value="07:00" aria-label="Оятқыш уақыты">
+      <button id="btnAlarm" disabled>Оятқыш қою</button>
+      <button id="btnAlarmOff" disabled>Өшіру</button>
+    </div>
+    <div class="row"><button id="btnBreathe" disabled>Тыныс жаттығуы (4-7-8)</button><button id="btnStop" disabled>Барлығын тоқтату</button></div>
+    <p class="hint">Таймер немесе оятқыш уақыты келгенде Pip экраны жыпылықтап, таңғалады. Экранды бассаң, тоқтайды. Дыбыс әзірге жоқ. Pip-ке қос басу да тыныс жаттығуын бастайды.</p>
+  </section>
+
+  <section>
+    <h2>Көрініс</h2>
+    <div class="row">
+      <label for="sAcc">Аксессуар:</label>
+      <select id="sAcc" disabled>
+        <option value="0">жоқ</option><option value="1">көзілдірік</option><option value="2">қас</option>
+        <option value="3">шляпа</option><option value="4">құлаққап</option><option value="5">антенна</option><option value="6">бант</option>
+      </select>
+    </div>
   </section>
 
   <section>
@@ -129,7 +173,7 @@ const RXC = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";   // телефон -> Pip
 const TXC = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";   // Pip -> телефон (notify)
 const $ = (id) => document.getElementById(id);
 const CTRL = ["btnTime","btnWx","btnFxOn","btnFxOff","btnBleOff","btnWifiOn","btnWifiOff","btnRadio",
-              "btnWifiSave","btnWifiSync","btnWifiForget","sOff","sAod","btnN3","btnN0","btnHello","btnDisc"];
+              "btnWifiSave","btnWifiSync","btnWifiForget","sOff","sAod","btnLife","btnTimer","btnTimerOff","btnAlarm","btnAlarmOff","btnBreathe","btnStop","sAcc","btnN3","btnN0","btnHello","btnDisc"];
 let dev = null, rx = null, tx = null, queue = Promise.resolve(), inbuf = "";
 
 function log(msg, cls) {
@@ -165,7 +209,34 @@ function onData(ev) {
   while ((i = inbuf.indexOf("\n")) >= 0) {
     const l = inbuf.slice(0, i).trim();
     inbuf = inbuf.slice(i + 1);
-    if (l) log("< " + l, l.startsWith("ERR") ? "err" : "in");
+    if (l) { log("< " + l, l.startsWith("ERR") ? "err" : "in"); handleReply(l); }
+  }
+}
+function handleReply(l) {
+  if (l.startsWith("EVT ")) { log("Pip: " + l.slice(4) + " уақыты келді", "in"); return; }
+  if (!l.startsWith("OK life ")) return;
+  const kv = {};
+  l.slice(8).split(" ").forEach((p) => { const i = p.indexOf("="); if (i > 0) kv[p.slice(0, i)] = p.slice(i + 1); });
+  const xp = +kv.xp || 0, next = +kv.next || 1;
+  $("lvTxt").textContent = "LV " + kv.lv;
+  $("xpTxt").textContent = xp + " / " + next;
+  $("xpBar").style.width = Math.min(100, Math.round((xp / next) * 100)) + "%";
+  $("todayTxt").textContent = kv.today || 0;
+  $("streakTxt").textContent = kv.streak || 0;
+  const days = (kv.days || "").split(",").map((v) => +v || 0);
+  const mx = Math.max(30, ...days);
+  const el = $("bars");
+  el.textContent = "";
+  days.forEach((m, i) => {
+    const d = document.createElement("div");
+    d.style.height = (m ? 6 + Math.round((72 * m) / mx) : 3) + "px";
+    d.title = m + " мин";
+    if (i === days.length - 1) d.className = "today";
+    el.appendChild(d);
+  });
+  if (kv.alarm) {
+    const a = kv.alarm.split(",");
+    if (a[0] === "1") $("atime").value = String(a[1]).padStart(2, "0") + ":" + String(a[2]).padStart(2, "0");
   }
 }
 function onDisc() {
@@ -188,6 +259,7 @@ async function connect() {
     await send("hello");
     await syncTime();
     await send("radio");
+    await send("life");
     if ($("city").value.trim()) await syncWeather();
   } catch (e) {
     log("Қосылу болмады: " + e.message, "err");
@@ -249,6 +321,14 @@ $("btnWifiSync").onclick = () => send("wifisync");
 $("btnWifiForget").onclick = () => send("wififorget");
 $("sOff").onchange = () => send("set screenoff " + $("sOff").value);
 $("sAod").onchange = () => send("set aod " + $("sAod").value);
+$("btnLife").onclick = () => send("life");
+$("btnTimer").onclick = () => { const m = Math.max(1, Math.min(1440, parseInt($("tmin").value, 10) || 25)); send("timer " + m * 60); };
+$("btnTimerOff").onclick = () => send("timer 0");
+$("btnAlarm").onclick = () => { const v = $("atime").value.split(":"); if (v.length === 2) send("alarm " + parseInt(v[0], 10) + " " + parseInt(v[1], 10)); };
+$("btnAlarmOff").onclick = () => send("alarm off");
+$("btnBreathe").onclick = () => send("breathe");
+$("btnStop").onclick = () => send("stop");
+$("sAcc").onchange = () => send("acc " + $("sAcc").value);
 $("btnN3").onclick = () => send("notif 3");
 $("btnN0").onclick = () => send("notif 0");
 $("btnHello").onclick = () => send("hello");

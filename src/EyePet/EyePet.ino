@@ -33,6 +33,7 @@
 #include "LinkUtil.h"
 #include "Stroke.h"
 #include "Glyphs.h"
+#include "Life.h"
 
 // ================= БАПТАУЛАР =================
 #define BRIGHT_NORMAL   120      // экран жарықтығы 0..255 (азырақ = аккумулятор ұзағырақ)
@@ -59,7 +60,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "1.4.0-dev"
+#define FW_VERSION  "1.5.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -121,6 +122,8 @@ uint8_t curBright = BRIGHT_NORMAL;
 float bx = 0, by = 0;               // еңкейту базалық деңгейі (баяу бейімделеді)
 bool bSeeded = false;
 // ауа райы (телефоннан келеді; drawClock қолданады, сондықтан осы жерде)
+uint32_t timerEnd = 0;             // таймер аяқталатын millis(); 0 = таймер жоқ
+void screenWake(uint32_t now);     // алдын ала жариялау (Life блогы қолданады)
 bool wxKnown = false, wxFx = true;
 int wxCode = 0, wxTemp = 0;
 uint8_t wxKind = 0;                 // 0 ашық, 1 бұлтты, 2 жаңбыр, 3 қар, 4 тұман
@@ -194,7 +197,6 @@ void applyTheme(int i) {
   const Theme &t = THEMES[themeIdx];
   face.colAcc = rgb565(t.ar, t.ag, t.ab);
   face.colBlush = face.colAcc;                         // минимализм: қызару да акцент түсінде (күңгірт)
-  face.colBlush = rgb565(t.br, t.bg, t.bb);
   drawRing(true);
 }
 
@@ -417,6 +419,12 @@ void drawHud(uint32_t now) {
   if (bleEnabled) canvas->fillCircle(CANVAS_W / 2 - 10, 8, 4, phoneLink.connected ? face.colAcc : dim565(face.colAcc, 0.3f));
 #endif
   if (wifiEnabled) canvas->fillCircle(CANVAS_W / 2 + 10, 8, 4, wifiState == 1 ? face.colAcc : dim565(face.colAcc, 0.3f));
+  if (timerEnd) {
+    uint32_t rem = (timerEnd - now) / 1000UL;
+    int hh = rem >= 6000 ? (int)(rem / 3600) : (int)(rem / 60);
+    int mm = rem >= 6000 ? (int)((rem % 3600) / 60) : (int)(rem % 60);
+    strokeTime(canvas, CANVAS_W / 2, 32, 12, 22, 3, dim565(face.colAcc, 0.8f), hh, mm);
+  }
   if (notifN) {
     char b[4];
     snprintf(b, sizeof(b), "%d", (int)notifN);
@@ -432,6 +440,190 @@ void drawHud(uint32_t now) {
     canvas->setTextSize(3);
     canvas->setCursor((CANVAS_W - (int)strlen(toastTxt) * 18) / 2, 30);
     canvas->print(toastTxt);
+  }
+}
+
+// ---------- Life: достық деңгейі, фокус журналы, таймер, оятқыш, тыныс ----------
+uint32_t bondXp = 0, bondSavedXp = 0, bondSaveAt = 0, lastBondTap = 0, lastLifeTick = 0, lastCenterTap = 0;
+DayLog dayLog;
+uint32_t lastBonusDay = 0;
+uint32_t statsUntil = 0;
+// таймер / оятқыш
+bool alarmOn = false;
+uint8_t alarmH = 7, alarmM = 0;
+int32_t alarmFiredKey = -1;
+bool ringing = false;
+uint32_t ringUntil = 0;
+// тыныс режимі 4-7-8
+bool breatheOn = false;
+uint32_t breatheStart = 0;
+#define BREATHE_CYCLES 4
+
+uint32_t todayNum() {                  // жергілікті күн нөмірі; 0 = уақыт расталмаған
+  if (!timeSyncAt) return 0;
+  time_t n = time(nullptr);
+  struct tm t;
+  localtime_r(&n, &t);
+  return (uint32_t)daysFromCivil(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
+}
+void bondAdd(uint32_t pts, uint32_t now) {
+  int before = lvOf(bondXp);
+  bondXp += pts;
+  if (lvOf(bondXp) > before) {                         // деңгей көтерілді
+    char b[12];
+    snprintf(b, sizeof(b), "LV %d", lvOf(bondXp) + 1);
+    showToast(b, now);
+    toastUntil = now + 3500;
+    face.setMood(M_HAPPY, 4000, now);
+    prefs.putUInt("bxp", bondXp);
+    bondSavedXp = bondXp;
+    bondSaveAt = now;
+  }
+}
+void bondSaveTick(uint32_t now) {
+  if (bondXp != bondSavedXp && now - bondSaveAt > 30000) {
+    prefs.putUInt("bxp", bondXp);
+    bondSavedXp = bondXp;
+    bondSaveAt = now;
+  }
+}
+void saveDayLog() { prefs.putBytes("dlog", &dayLog, sizeof(dayLog)); }
+void startRing(uint32_t now) {
+  ringing = true;
+  ringUntil = now + 60000;
+  breatheOn = false;
+  statsUntil = 0;
+  screenWake(now);
+  face.setMood(M_SURPRISED, 60000, now);
+}
+void stopRing(uint32_t now) {
+  ringing = false;
+  face.setMood(M_HAPPY, 1500, now);
+}
+void breatheStartNow(uint32_t now) {
+  breatheOn = true;
+  breatheStart = now;
+  screenWake(now);
+}
+void lifeTick(uint32_t now) {
+  if (now - lastLifeTick < 1000) return;
+  lastLifeTick = now;
+  bondSaveTick(now);
+  if (ringing) lastAct = now;                          // дабыл кезінде экран сөнбейді
+  if (ringing && now > ringUntil) stopRing(now);
+  if (timerEnd && (int32_t)(now - timerEnd) >= 0) {
+    timerEnd = 0;
+    startRing(now);
+    reply.println("EVT timer");
+  }
+  if (breatheOn && now - breatheStart >= 19000UL * BREATHE_CYCLES) {
+    breatheOn = false;
+    bondAdd(5, now);
+    face.setMood(M_HAPPY, 3000, now);
+  }
+  uint32_t today = todayNum();
+  if (!today) return;
+  if (today != lastBonusDay) {                         // күн сайынғы бонус
+    lastBonusDay = today;
+    prefs.putUInt("bday", today);
+    int st = dayStreak(dayLog, today);
+    bondAdd(10 + (st > 7 ? 7 : st), now);
+  }
+  if (alarmOn) {
+    time_t n = time(nullptr);
+    struct tm t;
+    localtime_r(&n, &t);
+    int32_t key = (int32_t)today * 1440 + t.tm_hour * 60 + t.tm_min;
+    if (t.tm_hour == alarmH && t.tm_min == alarmM && key != alarmFiredKey) {
+      alarmFiredKey = key;
+      startRing(now);
+      reply.println("EVT alarm");
+    }
+  }
+}
+bool isNight() {                                       // 22:00-07:00, тек уақыт расталғанда
+  static uint32_t chk = 0;
+  static bool v = false;
+  uint32_t n = millis();
+  if (n - chk > 5000 || !chk) {
+    chk = n;
+    if (timeSyncAt) {
+      time_t tt = time(nullptr);
+      struct tm tm;
+      localtime_r(&tt, &tm);
+      v = tm.tm_hour >= 22 || tm.tm_hour < 7;
+    } else v = false;
+  }
+  return v;
+}
+// Өсу және статистика картасы
+void drawStats(uint32_t now) {
+  (void)now;
+  uint16_t c = face.colAcc, d = dim565(c, 0.35f);
+  int lv = lvOf(bondXp) + 1;
+  canvas->setTextColor(d);
+  canvas->setTextSize(3);
+  canvas->setCursor(28, 28);
+  canvas->print("LV");
+  strokeNumber(canvas, CANVAS_W / 2 + 14, 40, lv, 28, 48, 5, c);
+  canvas->fillRoundRect(52, 78, 200, 8, 4, d);
+  int w = (int)(200 * lvProgress(bondXp));
+  if (w > 7) canvas->fillRoundRect(52, 78, w, 8, 4, c);
+  uint32_t today = todayNum();
+  if (!today) {
+    canvas->setTextColor(d);
+    canvas->setTextSize(2);
+    canvas->setCursor(40, 140);
+    canvas->print("sync time to see");
+    canvas->setCursor(40, 164);
+    canvas->print("focus days");
+    return;
+  }
+  uint16_t mx = 30;
+  for (int b = 0; b < 7; b++) { uint16_t m = dayGet(dayLog, today, b); if (m > mx) mx = m; }
+  for (int i = 0; i < 7; i++) {                        // сол жақтан оңға: ең ескі -> бүгін
+    int back = 6 - i;
+    uint16_t m = dayGet(dayLog, today, back);
+    int h = m ? 6 + (int)(64.0f * m / mx) : 3;
+    int x = 46 + i * 32;
+    canvas->fillRoundRect(x, 196 - h, 20, h, 4, back == 0 ? c : d);
+  }
+  strokeNumber(canvas, 84, 232, dayGet(dayLog, today, 0), 16, 30, 3, c);
+  canvas->setTextColor(d);
+  canvas->setTextSize(2);
+  canvas->setCursor(84 - 18, 256);
+  canvas->print("min");
+  glyphSparkle(canvas, 176, 218, 28, c);
+  strokeNumber(canvas, 232, 232, dayStreak(dayLog, today), 16, 30, 3, c);
+  canvas->setTextColor(d);
+  canvas->setCursor(232 - 18, 256);
+  canvas->print("day");
+}
+// Тыныс режимі: 4 сек дем алу, 7 сек ұстау, 8 сек шығару
+void drawBreathe(uint32_t now) {
+  uint16_t c = face.colAcc, d = dim565(c, 0.2f);
+  uint32_t el = now - breatheStart;
+  uint32_t t = el % 19000UL;
+  int cyc = (int)(el / 19000UL);
+  float r;
+  const char *lbl;
+  if (t < 4000) { r = 28 + 82.0f * t / 4000.0f; lbl = "in"; }
+  else if (t < 11000) { r = 110; lbl = "hold"; }
+  else { r = 110 - 82.0f * (t - 11000) / 8000.0f; lbl = "out"; }
+  int cx = CANVAS_W / 2, cy = CANVAS_H / 2 - 6;
+  canvas->fillCircle(cx, cy, (int)r, d);
+  for (int k = 0; k < 3; k++) canvas->drawCircle(cx, cy, (int)r - k, c);
+  canvas->setTextColor(dim565(c, 0.7f));
+  canvas->setTextSize(2);
+  canvas->setCursor(cx - (int)strlen(lbl) * 6, CANVAS_H - 34);
+  canvas->print(lbl);
+  for (int i = 0; i < BREATHE_CYCLES; i++)
+    canvas->fillCircle(cx - 18 + i * 12, 16, 4, i <= cyc ? c : d);
+}
+// Оятқыш/таймер дабылы: жиек жыпылықтайды
+void drawAlert(uint32_t now) {
+  if ((now / 500) % 2) {
+    for (int k = 0; k < 4; k++) canvas->drawRoundRect(k, k, CANVAS_W - 2 * k, CANVAS_H - 2 * k, 40, face.colAcc);
   }
 }
 
@@ -502,11 +694,19 @@ void applyStyle() {
 void loadSettings() {
   screenOffS = prefs.getUShort("soff", 60);
   aodMode = prefs.getUChar("aod", 2) % 3;
+  bondXp = bondSavedXp = prefs.getUInt("bxp", 0);
+  lastBonusDay = prefs.getUInt("bday", 0);
+  memset(&dayLog, 0, sizeof(dayLog));
+  if (prefs.getBytesLength("dlog") == sizeof(dayLog)) prefs.getBytes("dlog", &dayLog, sizeof(dayLog));
+  alarmOn = prefs.getBool("alon", false);
+  alarmH = prefs.getUChar("alh", 7) % 24;
+  alarmM = prefs.getUChar("alm", 0) % 60;
+  stA = prefs.getUChar("sa", 0) % 7;
   focusTotal = prefs.getUInt("ftot", 0);
   styleSet = prefs.getUChar("ss", 0) == 1;
   if (styleSet) {
     stR = prefs.getUChar("sr", 127); stG = prefs.getUChar("sg", 232); stB = prefs.getUChar("sb", 255);
-    stE = prefs.getUChar("se", 0) % 4; stA = prefs.getUChar("sa", 0) % 3;
+    stE = prefs.getUChar("se", 0) % 4;
   }
   bleEnabled = prefs.getBool("ble", true);
   wifiEnabled = prefs.getBool("wifi", false);
@@ -586,10 +786,16 @@ void drawFocus() {
 }
 // Жоғарғы оң жағын басу: аты-жөн -> QR -> жасыру
 void cycleCard(uint32_t now) {
-  if (qrUntil > now) { qrUntil = 0; return; }
-  if (nameUntil > now && qrN) { nameUntil = 0; qrUntil = now + 20000; return; }
+  if (statsUntil > now) { statsUntil = 0; return; }
+  if (qrUntil > now) { qrUntil = 0; statsUntil = now + 12000; return; }
+  if (nameUntil > now) {
+    nameUntil = 0;
+    if (qrN) qrUntil = now + 20000; else statsUntil = now + 12000;
+    return;
+  }
   if (nameW) nameUntil = now + 4000;
   else if (qrN) qrUntil = now + 20000;
+  else statsUntil = now + 12000;
 }
 
 void handleLine(String line, uint32_t now) {
@@ -632,7 +838,7 @@ void handleLine(String line, uint32_t now) {
   } else if (line.startsWith("style ")) {
     int r, g, b, e, a;
     if (sscanf(line.c_str() + 6, "%d %d %d %d %d", &r, &g, &b, &e, &a) != 5 ||
-        r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255 || e < 0 || e > 3 || a < 0 || a > 2) {
+        r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255 || e < 0 || e > 3 || a < 0 || a > 6) {
       reply.println("ERR style"); return;
     }
     stR = r; stG = g; stB = b; stE = e; stA = a; styleSet = true;
@@ -726,6 +932,43 @@ void handleLine(String line, uint32_t now) {
     }
     wxCode = code; wxTemp = t; wxKind = wxKindFromCode(code); wxKnown = true; wxAt = now;
     reply.println("OK weather");
+  } else if (line == "life") {
+    uint32_t today = todayNum();
+    char days[40] = "";
+    for (int i = 0; i < 7; i++) {
+      char q[8];
+      snprintf(q, sizeof(q), "%s%u", i ? "," : "", today ? (unsigned)dayGet(dayLog, today, 6 - i) : 0u);
+      strlcat(days, q, sizeof(days));
+    }
+    reply.printf("OK life lv=%d xp=%u next=%u today=%u streak=%d days=%s timer=%u alarm=%d,%d,%d\n",
+                 lvOf(bondXp) + 1, (unsigned)bondXp, (unsigned)lvNextXp(bondXp),
+                 today ? (unsigned)dayGet(dayLog, today, 0) : 0u, today ? dayStreak(dayLog, today) : 0, days,
+                 timerEnd ? (unsigned)((timerEnd - now) / 1000UL) : 0u, (int)alarmOn, (int)alarmH, (int)alarmM);
+  } else if (line.startsWith("timer ")) {
+    long sec = line.substring(6).toInt();
+    if (sec < 0 || sec > 86400) { reply.println("ERR timer"); return; }
+    timerEnd = sec ? now + (uint32_t)sec * 1000UL : 0;
+    reply.println(sec ? "OK timer set" : "OK timer off");
+  } else if (line.startsWith("alarm ")) {
+    if (line == "alarm off") { alarmOn = false; prefs.putBool("alon", false); reply.println("OK alarm off"); return; }
+    int h, m;
+    if (sscanf(line.c_str() + 6, "%d %d", &h, &m) != 2 || h < 0 || h > 23 || m < 0 || m > 59) { reply.println("ERR alarm"); return; }
+    alarmOn = true; alarmH = (uint8_t)h; alarmM = (uint8_t)m; alarmFiredKey = -1;
+    prefs.putBool("alon", true); prefs.putUChar("alh", alarmH); prefs.putUChar("alm", alarmM);
+    reply.println(timeSyncAt ? "OK alarm set" : "OK alarm set (sync time first)");
+  } else if (line == "breathe") {
+    breatheStartNow(now);
+    reply.println("OK breathe");
+  } else if (line == "stop") {
+    ringing = false; breatheOn = false; timerEnd = 0;
+    reply.println("OK stop");
+  } else if (line.startsWith("acc ")) {
+    int a = line.substring(4).toInt();
+    if (a < 0 || a > 6) { reply.println("ERR acc"); return; }
+    stA = (uint8_t)a;
+    prefs.putUChar("sa", stA);
+    face.accessory = stA;
+    reply.println("OK acc");
   } else if (line == "set aod 0" || line == "set aod 1" || line == "set aod 2") {
     aodMode = (uint8_t)(line.charAt(8) - '0');
     prefs.putUChar("aod", aodMode);
@@ -782,6 +1025,7 @@ void onTap(uint32_t now) {
   lastAct = now;
   joy = min(100.0f, joy + 15.0f);
   face.setMood(M_HAPPY, 1800, now);
+  if (now - lastBondTap > 4000) { lastBondTap = now; bondAdd(1, now); }
 }
 void onShake(uint32_t now) {
   lastAct = now;
@@ -795,6 +1039,9 @@ void onPickUp(uint32_t now) {
     focusLast = mins;
     focusTotal += mins;
     prefs.putUInt("ftot", focusTotal);
+    uint32_t today = todayNum();
+    if (today) { dayAdd(dayLog, today, (uint16_t)(mins > 1440 ? 1440 : mins)); saveDayLog(); }
+    bondAdd(mins > 60 ? 120 : mins * 2, now);
     joy = min(100.0f, joy + mins * 0.5f);
     focusUntil = now + 6000;
     face.setMood(M_HAPPY, 6000, now);
@@ -815,6 +1062,9 @@ void togglePc(uint32_t now) {
 // Экранның қай жеріне басылғанына қарай әрекет
 void onTouch(uint32_t now, int x, int y) {
   lastAct = now;
+  if (ringing) { stopRing(now); return; }
+  if (breatheOn) { breatheOn = false; face.setMood(M_HAPPY, 1500, now); return; }
+  if (statsUntil > now) { statsUntil = 0; return; }
   if (gameOn) { if (y > 380 && x > 311) gameEnd(now); return; }
   if (y < 48 && x >= 163 && x < 303) {          // ең жоғарғы жиек: сол = Bluetooth, оң = Wi-Fi
     if (x < 233) toggleBle(now); else toggleWifi(now);
@@ -833,6 +1083,8 @@ void onTouch(uint32_t now, int x, int y) {
 #if ENABLE_PC_CONTROL
   if (pcMode) { pc.press(PC_PLAY_PAUSE); return; }
 #endif
+  if (lastCenterTap && now - lastCenterTap < 900) { lastCenterTap = 0; breatheStartNow(now); return; }   // қос басу = тыныс
+  lastCenterTap = now;
   onTap(now);
 }
 
@@ -906,6 +1158,7 @@ void brain(uint32_t now) {
   if (m == M_NORMAL && now - lastAct > 15000) face.setMood(M_SLEEPY, 0, now);
 
   uint8_t want = (face.getMood() == M_SLEEPY) ? BRIGHT_SLEEP : BRIGHT_NORMAL;
+  if (isNight()) want = want / 2 < 8 ? 8 : want / 2;      // түнде жұмсақ
   if (screenOn && !aodOn && want != curBright) { curBright = want; gfx->setBrightness(curBright); }
 }
 
@@ -974,6 +1227,7 @@ void setup() {
   loadSettings();
   if (nameW) nameUntil = now + 3500;       // қосылғанда аты-жөнді көрсету
   if (styleSet) applyStyle(); else applyTheme(0);
+  face.accessory = stA;
   if (bleEnabled) applyBle(true);
   if (wifiEnabled) wifiNextAt = now + 5000;
 }
@@ -993,6 +1247,7 @@ void loop() {
   readBattery(now);
   readSerial(now);
   linkTick(now);
+  lifeTick(now);
   brain(now);
   if (!screenOn) { delay(20); return; }         // экран сөніп тұр: сызбаймыз, қуат үнемдейміз
   if (aodOn) { aodTick(); delay(40); return; }  // түнгі сағат: минутына бір рет қана сызамыз
@@ -1007,16 +1262,26 @@ void loop() {
       canvas->fillScreen(0);
       drawQr();
       lastAct = now;                             // QR көрсетіліп тұрғанда экран сөнбейді
+    } else if (breatheOn) {
+      canvas->fillScreen(0);
+      drawBreathe(now);
+      lastAct = now;
+    } else if (statsUntil > now) {
+      canvas->fillScreen(0);
+      drawStats(now);
+      lastAct = now;
     } else {
       face.update(now);
       canvas->fillScreen(0);
       face.draw(canvas, CANVAS_X, CANVAS_Y);
+      if (ringing) clockUntil = now + 800;                 // дабыл кезінде сағат көрсетіледі
       if (clockUntil > now) drawClock();
       else if (focusUntil > now) drawFocus();
       else if (nameUntil > now) drawName();
       if (wxFxActive(now)) drawFx();
       if (clockUntil <= now) drawGlyphs(now);
       drawHud(now);
+      if (ringing) drawAlert(now);
 #if ENABLE_PC_CONTROL
       if (pcMode) canvas->fillCircle(CANVAS_W / 2, 8, 6, pc.connected ? face.colAcc : dim565(face.colAcc, 0.3f));
 #endif

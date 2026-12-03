@@ -7,6 +7,7 @@
 #ifndef FACE_HOST_TEST
 #include "Arduino_GFX_Library.h"
 #endif
+#include "Stroke.h"
 
 static inline uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
   return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
@@ -46,7 +47,7 @@ class Face {
   bool minimal = false;                       // минимал: қарашықсыз, ауызсыз
   bool glow = true;                           // көздің айналасындағы жұмсақ жарық
   uint8_t eyeShape = 0;                       // 0 жай, 1 дөңгелек, 2 кең, 3 биік
-  uint8_t accessory = 0;                      // 0 жоқ, 1 көзілдірік, 2 қас
+  uint8_t accessory = 0;                      // 0 жоқ, 1 көзілдірік, 2 қас, 3 шляпа, 4 құлаққап, 5 антенна, 6 бант
 
   void begin(uint32_t now) {
     cur = tgt = MOODS[M_NORMAL];
@@ -111,6 +112,8 @@ class Face {
       int ww = (int)(cur.ew * shW), hh = (int)(cur.eh * shH);
       drawBrow(g, lcx, ey, -1, ww, hh);
       drawBrow(g, rcx, ey, +1, ww, hh);
+    } else if (accessory >= 3 && accessory <= 6) {
+      drawAccessory(g, (lcx + rcx) / 2, ey);
     }
     const int mx = 233 + (int)(ox * 0.6f) - cx0, my = 233 + 112 - cy0;
     if (cur.bl > 0.3f && !minimal) {
@@ -144,6 +147,44 @@ class Face {
   bool glance = true;
   float shW = 1, shH = 1;
 
+  // Минимал сызықты аксессуарлар (пиксель координаталарымен, кенеп 304x290)
+  void drawAccessory(Arduino_GFX *g, int mid, int ey) {
+    (void)ey;
+    uint16_t c = dim565(colAcc, 0.85f);
+    const int th = 4;
+    StrokePath p;
+    if (accessory == 3) {                                        // шляпа: күмбез, жиек, қабырға, помпон
+      p.arc(mid, 48, 112, 34, SP_PI, 2 * SP_PI, 24);
+      strokePoly(g, p, 0, 0, 1, 1, th, c);
+      p.clear(); p.pt(mid - 116, 48); p.pt(mid + 116, 48);
+      strokePoly(g, p, 0, 0, 1, 1, th + 2, c);
+      for (int k = -2; k <= 2; k++) {
+        float fx = k * 40.0f, t = 1.0f - (fx * fx) / (112.0f * 112.0f);
+        float top = 48 - 34 * sqrtf(t > 0 ? t : 0);
+        p.clear(); p.pt(mid + fx, 48); p.pt(mid + fx, top);
+        strokePoly(g, p, 0, 0, 1, 1, 2, dim565(colAcc, 0.5f));
+      }
+      g->fillCircle(mid, 9, 7, c);
+    } else if (accessory == 4) {                                 // құлаққап
+      p.arc(mid, 150, 146, 136, 1.12f * SP_PI, 1.88f * SP_PI, 24);
+      strokePoly(g, p, 0, 0, 1, 1, th, c);
+      g->fillRoundRect(mid - 150, 92, 22, 86, 9, c);
+      g->fillRoundRect(mid - 146, 96, 14, 78, 6, 0);
+      g->fillRoundRect(mid + 128, 92, 22, 86, 9, c);
+      g->fillRoundRect(mid + 132, 96, 14, 78, 6, 0);
+    } else if (accessory == 5) {                                 // антенна
+      p.pt(mid, 48); p.pt(mid, 20);
+      strokePoly(g, p, 0, 0, 1, 1, th, c);
+      g->fillCircle(mid, 13, 9, c);
+    } else if (accessory == 6) {                                 // бант (сол жақ жоғары)
+      const int kx = mid - 68, ky = 30;
+      p.pt(kx, ky); p.pt(kx - 26, ky - 14); p.pt(kx - 26, ky + 14); p.pt(kx, ky);
+      strokePoly(g, p, 0, 0, 1, 1, th - 1, c);
+      p.clear(); p.pt(kx, ky); p.pt(kx + 26, ky - 14); p.pt(kx + 26, ky + 14); p.pt(kx, ky);
+      strokePoly(g, p, 0, 0, 1, 1, th - 1, c);
+      g->fillCircle(kx, ky, 6, c);
+    }
+  }
   static float clampf(float v) { return v < -1 ? -1 : (v > 1 ? 1 : v); }
 
   static void thickLine(Arduino_GFX *g, int x0, int y0, int x1, int y1, int r, uint16_t c) {
