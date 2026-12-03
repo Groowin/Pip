@@ -32,6 +32,7 @@
 #include "Face.h"
 #include "LinkUtil.h"
 #include "Stroke.h"
+#include "Glyphs.h"
 
 // ================= БАПТАУЛАР =================
 #define BRIGHT_NORMAL   120      // экран жарықтығы 0..255 (азырақ = аккумулятор ұзағырақ)
@@ -58,7 +59,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "1.3.0-dev"
+#define FW_VERSION  "1.4.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -192,6 +193,7 @@ void applyTheme(int i) {
   themeIdx = i % THEME_N;
   const Theme &t = THEMES[themeIdx];
   face.colAcc = rgb565(t.ar, t.ag, t.ab);
+  face.colBlush = face.colAcc;                         // минимализм: қызару да акцент түсінде (күңгірт)
   face.colBlush = rgb565(t.br, t.bg, t.bb);
   drawRing(true);
 }
@@ -370,6 +372,45 @@ void drawFx() {
     }
   }
 }
+// Минимал белгілер: эмоция (оң жақ жоғары), ауа райы (сол жақ жоғары). Бір түсті.
+void drawGlyphs(uint32_t now) {
+  uint16_t c = face.colAcc, soft = dim565(face.colAcc, 0.75f);
+  switch (face.getMood()) {
+    case M_SLEEPY: {
+      float p = (now % 3200) / 3200.0f;
+      glyphZ(canvas, 236, 40 - (int)(p * 14), 24, dim565(c, 0.9f - 0.7f * p));
+      glyphZ(canvas, 264, 22 - (int)(p * 10), 16, dim565(c, 0.9f - 0.7f * p));
+      break;
+    }
+    case M_SURPRISED: glyphExclaim(canvas, 252, 6, 40, c); break;
+    case M_SAD: {
+      float p = (now % 2600) / 2600.0f;
+      glyphTear(canvas, 48, 170 + (int)(p * 34), 22, dim565(c, 1.0f - 0.8f * p));
+      break;
+    }
+    case M_HAPPY: {
+      int s = 34 + (int)(3 * sinf(now / 260.0f));
+      glyphHeart(canvas, 246, 8, s, soft);
+      break;
+    }
+    case M_DIZZY: {
+      bool a = (now / 300) % 2;
+      glyphSparkle(canvas, 238, 8, 26, a ? c : soft);
+      glyphSparkle(canvas, 272, 36, 16, a ? soft : c);
+      break;
+    }
+    default: break;
+  }
+  if (wxKnown && wxFx && now - wxAt < 3UL * 3600UL * 1000UL) {
+    time_t n = time(nullptr);
+    struct tm t;
+    localtime_r(&n, &t);
+    bool day = t.tm_hour >= 6 && t.tm_hour < 19;
+    if (wxKind == 0) { if (day) glyphSun(canvas, 12, 8, 34, soft); else glyphMoon(canvas, 12, 8, 34, soft); }
+    else if (wxKind == 2) glyphTear(canvas, 16, 8, 28, soft);
+    else if (wxKind == 3) glyphSnow(canvas, 12, 8, 30, soft);
+  }
+}
 // Күй көрсеткіштері: BT/Wi-Fi нүктелері, хабарлама саны, қысқа жазу
 void drawHud(uint32_t now) {
 #if ENABLE_LINK
@@ -379,10 +420,10 @@ void drawHud(uint32_t now) {
   if (notifN) {
     char b[4];
     snprintf(b, sizeof(b), "%d", (int)notifN);
-    canvas->fillCircle(CANVAS_W - 30, 30, 18, face.colAcc);
+    canvas->fillCircle(CANVAS_W - 34, CANVAS_H - 46, 17, face.colAcc);
     canvas->setTextColor(0);
     canvas->setTextSize(2);
-    canvas->setCursor(CANVAS_W - 30 - (int)strlen(b) * 6, 22);
+    canvas->setCursor(CANVAS_W - 34 - (int)strlen(b) * 6, CANVAS_H - 54);
     canvas->print(b);
   }
   if (toastUntil > now) {
@@ -453,6 +494,7 @@ bool focusing = false;
 
 void applyStyle() {
   face.colAcc = rgb565(stR, stG, stB);
+  face.colBlush = face.colAcc;
   face.eyeShape = stE;
   face.accessory = stA;
   drawRing(true);
@@ -973,6 +1015,7 @@ void loop() {
       else if (focusUntil > now) drawFocus();
       else if (nameUntil > now) drawName();
       if (wxFxActive(now)) drawFx();
+      if (clockUntil <= now) drawGlyphs(now);
       drawHud(now);
 #if ENABLE_PC_CONTROL
       if (pcMode) canvas->fillCircle(CANVAS_W / 2, 8, 6, pc.connected ? face.colAcc : dim565(face.colAcc, 0.3f));
