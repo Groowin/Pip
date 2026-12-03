@@ -122,7 +122,7 @@ uint8_t curBright = BRIGHT_NORMAL;
 float bx = 0, by = 0;               // еңкейту базалық деңгейі (баяу бейімделеді)
 bool bSeeded = false;
 // ауа райы (телефоннан келеді; drawClock қолданады, сондықтан осы жерде)
-uint32_t timerEnd = 0;             // таймер аяқталатын millis(); 0 = таймер жоқ
+uint32_t tmrEndAt = 0;             // таймер аяқталатын millis(); 0 = таймер жоқ
 void screenWake(uint32_t now);     // алдын ала жариялау (Life блогы қолданады)
 bool wxKnown = false, wxFx = true;
 int wxCode = 0, wxTemp = 0;
@@ -419,8 +419,8 @@ void drawHud(uint32_t now) {
   if (bleEnabled) canvas->fillCircle(CANVAS_W / 2 - 10, 8, 4, phoneLink.connected ? face.colAcc : dim565(face.colAcc, 0.3f));
 #endif
   if (wifiEnabled) canvas->fillCircle(CANVAS_W / 2 + 10, 8, 4, wifiState == 1 ? face.colAcc : dim565(face.colAcc, 0.3f));
-  if (timerEnd) {
-    uint32_t rem = (timerEnd - now) / 1000UL;
+  if (tmrEndAt) {
+    uint32_t rem = (tmrEndAt - now) / 1000UL;
     int hh = rem >= 6000 ? (int)(rem / 3600) : (int)(rem / 60);
     int mm = rem >= 6000 ? (int)((rem % 3600) / 60) : (int)(rem % 60);
     strokeTime(canvas, CANVAS_W / 2, 32, 12, 22, 3, dim565(face.colAcc, 0.8f), hh, mm);
@@ -511,8 +511,8 @@ void lifeTick(uint32_t now) {
   bondSaveTick(now);
   if (ringing) lastAct = now;                          // дабыл кезінде экран сөнбейді
   if (ringing && now > ringUntil) stopRing(now);
-  if (timerEnd && (int32_t)(now - timerEnd) >= 0) {
-    timerEnd = 0;
+  if (tmrEndAt && (int32_t)(now - tmrEndAt) >= 0) {
+    tmrEndAt = 0;
     startRing(now);
     reply.println("EVT timer");
   }
@@ -943,11 +943,11 @@ void handleLine(String line, uint32_t now) {
     reply.printf("OK life lv=%d xp=%u next=%u today=%u streak=%d days=%s timer=%u alarm=%d,%d,%d\n",
                  lvOf(bondXp) + 1, (unsigned)bondXp, (unsigned)lvNextXp(bondXp),
                  today ? (unsigned)dayGet(dayLog, today, 0) : 0u, today ? dayStreak(dayLog, today) : 0, days,
-                 timerEnd ? (unsigned)((timerEnd - now) / 1000UL) : 0u, (int)alarmOn, (int)alarmH, (int)alarmM);
+                 tmrEndAt ? (unsigned)((tmrEndAt - now) / 1000UL) : 0u, (int)alarmOn, (int)alarmH, (int)alarmM);
   } else if (line.startsWith("timer ")) {
     long sec = line.substring(6).toInt();
     if (sec < 0 || sec > 86400) { reply.println("ERR timer"); return; }
-    timerEnd = sec ? now + (uint32_t)sec * 1000UL : 0;
+    tmrEndAt = sec ? now + (uint32_t)sec * 1000UL : 0;
     reply.println(sec ? "OK timer set" : "OK timer off");
   } else if (line.startsWith("alarm ")) {
     if (line == "alarm off") { alarmOn = false; prefs.putBool("alon", false); reply.println("OK alarm off"); return; }
@@ -960,7 +960,7 @@ void handleLine(String line, uint32_t now) {
     breatheStartNow(now);
     reply.println("OK breathe");
   } else if (line == "stop") {
-    ringing = false; breatheOn = false; timerEnd = 0;
+    ringing = false; breatheOn = false; tmrEndAt = 0;
     reply.println("OK stop");
   } else if (line.startsWith("acc ")) {
     int a = line.substring(4).toInt();
