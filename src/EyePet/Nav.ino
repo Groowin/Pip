@@ -17,7 +17,7 @@ uint8_t volBeforeMute = 55;
 
 // ---------- беттер ----------
 void uiCloseOverlays() {
-  qrUntil = statsUntil = weatherUntil = clockUntil = 0;
+  qrUntil = statsUntil = weatherUntil = clockUntil = briefUntil = 0;
   breatheOn = false;
 }
 void uiOpen(UiPage p, uint32_t now) {

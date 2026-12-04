@@ -53,7 +53,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.1.0-dev"
+#define FW_VERSION  "2.2.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -116,6 +116,9 @@ void screenWake(uint32_t now);     // алдын ала жариялау (Life �
 #include "Pip3D.h"
 void showToast(const char *t, uint32_t now);
 uint8_t clockStyle = 0;            // 0 сандар, 1 + күні, 2 + секунд сызығы
+DayLog dayLog;                     // соңғы 7 күндегі фокус минуттары
+uint32_t briefUntil = 0;           // таңғы есеп картасы көрінетін мерзім
+uint32_t briefDay = 0;             // есеп көрсетілген соңғы күн (NVS-те сақталады)
 uint32_t weatherUntil = 0;         // ауа райы картасы көрінетін мерзім
 // Pomodoro: жұмыс/демалыс циклдері
 bool pomoOn = false;
@@ -476,6 +479,65 @@ void drawWeather(uint32_t now) {
   else snprintf(b, sizeof(b), "%u сағ бұрын", (unsigned)(ago / 60));
   kzDraw(canvas, KZ_S, cx, 238, b, d, KZ_CENTER);
 }
+// Таңғы есеп: сәлем, ауа райы мен кеңес, кешегі фокус, қатар күндер
+void drawBrief(uint32_t now) {
+  uint16_t c = face.colAcc;
+  int cx = CANVAS_W / 2;
+  time_t n = time(nullptr);
+  struct tm t;
+  localtime_r(&n, &t);
+  kzDraw(canvas, KZ_L, cx, 10, "Қайырлы таң!", UI_WHITE, KZ_CENTER);
+  char b[40];
+  snprintf(b, sizeof(b), "%s, %d %s", UI_DOW[t.tm_wday % 7], t.tm_mday, UI_MON[t.tm_mon % 12]);
+  kzDraw(canvas, KZ_S, cx, 58, b, dim565(c, 0.7f), KZ_CENTER);
+  bool warn = false;
+  if (wxKnown) {
+    int gx = 36, gy = 92, gs = 56;
+    uint16_t gc = c;
+    switch (wxKind) {
+      case 0: if (t.tm_hour >= 6 && t.tm_hour < 19) glyphSun(canvas, gx, gy, gs, gc); else glyphMoon(canvas, gx, gy, gs, gc); break;
+      case 2: glyphCloud(canvas, gx, gy - 4, gs - 6, gc); canvas->drawLine(gx + 14, gy + 48, gx + 11, gy + 56, gc); canvas->drawLine(gx + 28, gy + 48, gx + 25, gy + 56, gc); break;
+      case 3: glyphSnow(canvas, gx, gy, gs, gc); break;
+      case 4: glyphFog(canvas, gx, gy, gs, gc); break;
+      default: glyphCloud(canvas, gx, gy, gs, gc); break;
+    }
+    int w = strokeInt(canvas, 190, 120, wxTemp, 30, 52, 4, UI_WHITE);
+    int ex = 190 + w / 2 + 10;
+    for (int k = 3; k <= 4; k++) canvas->drawCircle(ex + 3, 100, k, UI_WHITE);
+    const char *adv = "Күн жақсы, жақсы күн!";
+    if (wxKind == 2) { adv = "Шатыр ала шық"; warn = true; }
+    else if (wxKind == 3) { adv = "Жылы киін, қар жауып тұр"; warn = true; }
+    else if (wxTemp <= -15) { adv = "Қатты суық, қалың киін"; warn = true; }
+    else if (wxTemp >= 32) { adv = "Ыстық, су ішуді ұмытпа"; warn = true; }
+    else if (wxTemp <= 5) adv = "Салқын, жылырақ киін";
+    kzDraw(canvas, KZ_M, cx, 170, adv, warn ? UI_ORANGE : c, KZ_CENTER);
+  } else {
+    kzDraw(canvas, KZ_M, cx, 120, "Ауа райы жоқ", dim565(c, 0.4f), KZ_CENTER);
+    kzDraw(canvas, KZ_S, cx, 156, "Link бетін ашыңыз", dim565(c, 0.3f), KZ_CENTER);
+  }
+  uint32_t today = todayNum();
+  int ystd = today ? dayGet(dayLog, today, 1) : 0;
+  int st = today ? dayStreak(dayLog, today) : 0;
+  canvas->drawFastHLine(40, 214, CANVAS_W - 80, dim565(c, 0.18f));
+  snprintf(b, sizeof(b), "Кеше: %d мин", ystd);
+  kzDraw(canvas, KZ_S, cx, 226, b, dim565(c, 0.8f), KZ_CENTER);
+  if (st > 0) { snprintf(b, sizeof(b), "%d күн қатар", st); kzDraw(canvas, KZ_S, cx, 252, b, dim565(c, 0.55f), KZ_CENTER); }
+}
+// Күн сайын таңертең бір рет: бет көрінгенде есепті шығарады
+void briefCheck(uint32_t now) {
+  if (briefUntil > now || !screenOn || aodOn || gameOn || ringing || uiPage != UI_FACE || p3dOn) return;
+  if (qrUntil > now || statsUntil > now || weatherUntil > now || breatheOn) return;
+  uint32_t today = todayNum();
+  if (!today || today == briefDay) return;
+  time_t n = time(nullptr);
+  struct tm t;
+  localtime_r(&n, &t);
+  if (t.tm_hour < 5 || t.tm_hour >= 12) return;
+  briefDay = today;
+  prefs.putUInt("brief", today);
+  briefUntil = now + 9000;
+  soundPlay(SND_UP);
+}
 // Күй көрсеткіштері: BT/Wi-Fi нүктелері, хабарлама саны, қысқа жазу
 void drawHud(uint32_t now) {
 #if ENABLE_LINK
@@ -511,7 +573,6 @@ void drawHud(uint32_t now) {
 
 // ---------- Life: достық деңгейі, фокус журналы, таймер, оятқыш, тыныс ----------
 uint32_t bondXp = 0, bondSavedXp = 0, bondSaveAt = 0, lastBondTap = 0, lastLifeTick = 0, lastCenterTap = 0;
-DayLog dayLog;
 uint32_t lastBonusDay = 0;
 uint32_t statsUntil = 0;
 // таймер / оятқыш
@@ -793,6 +854,7 @@ void loadSettings() {
   bleEnabled = prefs.getBool("ble", true);
   wifiEnabled = prefs.getBool("wifi", false);
   wxFx = prefs.getBool("wxfx", true);
+  briefDay = prefs.getUInt("brief", 0);
   if (prefs.getUChar("tzset", 0) == 1) applyTz(prefs.getShort("tzoff", 300));
   qrN = prefs.getUChar("qn", 0);
   size_t nb = ((size_t)qrN * qrN + 7) / 8;
@@ -1231,6 +1293,7 @@ void onTouch(uint32_t now, int x, int y) {
   if (breatheOn) { breatheOn = false; face.setMood(M_HAPPY, 1500, now); return; }
   if (statsUntil > now) { statsUntil = 0; return; }
   if (weatherUntil > now) { weatherUntil = 0; return; }
+  if (briefUntil > now) { briefUntil = 0; return; }
   if (qrUntil > now) { qrUntil = 0; return; }
   if (gameOn) { if (y > 380 && x > 311) gameEnd(now); return; }
   if (y < 110) {                                   // жоғарғы бөлік: сол = сағат (қайта бассаңыз ауа райы), оң = визитка/есеп
@@ -1401,6 +1464,7 @@ void loop() {
   linkTick(now);
   lifeTick(now);
   brain(now);
+  briefCheck(now);
   if (!screenOn) { delay(20); return; }         // экран сөніп тұр: сызбаймыз, қуат үнемдейміз
   if (aodOn) { aodTick(); delay(40); return; }  // түнгі сағат: минутына бір рет қана сызамыз
   if (!gameOn) drawRing(false);
@@ -1424,6 +1488,10 @@ void loop() {
     } else if (statsUntil > now) {
       canvas->fillScreen(0);
       drawStats(now);
+      lastAct = now;
+    } else if (briefUntil > now) {
+      canvas->fillScreen(0);
+      drawBrief(now);
       lastAct = now;
     } else if (weatherUntil > now) {
       canvas->fillScreen(0);
