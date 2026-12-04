@@ -107,3 +107,13 @@ template <class G> static inline void icoBattery(G *g, int x, int y, int s, uint
     if (fw > 1) g->fillRoundRect(x + s * 12 / 100, y + s * 38 / 100, fw, s * 24 / 100, 2, c);
   }
 }
+
+// 3D куб (3D Pip қолданбасы)
+template <class G> static inline void icoCube(G *g, int x, int y, int s, uint16_t c) {
+  StrokePath t; t.pt(.5f, .08f); t.pt(.9f, .3f); t.pt(.9f, .72f); t.pt(.5f, .94f); t.pt(.1f, .72f); t.pt(.1f, .3f); t.pt(.5f, .08f);
+  glyphPath(g, t, x, y, s, c);
+  StrokePath a; a.pt(.1f, .3f); a.pt(.5f, .52f); a.pt(.9f, .3f);
+  glyphPath(g, a, x, y, s, c);
+  StrokePath b; b.pt(.5f, .52f); b.pt(.5f, .94f);
+  glyphPath(g, b, x, y, s, c);
+}

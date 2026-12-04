@@ -152,6 +152,7 @@ void menuTap(uint32_t now, int cx, int cy) {
       case APP_STATS: uiClose(now); statsUntil = now + 12000; break;
       case APP_CARD: uiClose(now); if (nameW) nameUntil = now + 5000; else if (qrN) qrUntil = now + 20000; else showToast("Визитка жоқ (Studio)", now); break;
       case APP_SYSTEM: uiPage = UI_SYSTEM; break;
+      case APP_PIP3D: uiClose(now); if (!pip3dStart(now)) showToast("3D іске қосылмады", now); break;
       default: uiPage = UI_SETTINGS; break;
     }
     return;
@@ -304,4 +305,15 @@ void gestUpdate(uint32_t now) {
       } else onTouch(now, gs.x0, gs.y0);
     }
   }
+}
+
+// ---------- 3D Pip-тен шығу: экран мен сақинаны қалпына келтіру ----------
+void pip3dExit(uint32_t now) {
+  pip3dStop();
+  gfx->fillScreen(RGB565_BLACK);
+  uiPage = UI_FACE;
+  lastAct = now;
+  gs.down = true; gs.ignore = true; gs.seen = now;   // саусақ әлі басулы болса, ұзақ басу қайталанбасын
+  drawRing(true);
+  soundPlay(SND_PIP);
 }

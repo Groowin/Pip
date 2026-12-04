@@ -29,8 +29,8 @@ enum {
   UA_PSTOP = 90
 };
 
-enum { APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SETTINGS, APP_N };
-static const char *const UI_APP_NAME[APP_N] = {"Сағат", "Ауа райы", "Фокус", "Таймер", "Тыныс", "Ойын", "Есеп", "Визитка", "Жүйе", "Баптау"};
+enum { APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SETTINGS, APP_PIP3D, APP_N };
+static const char *const UI_APP_NAME[APP_N] = {"Сағат", "Ауа райы", "Фокус", "Таймер", "Тыныс", "Ойын", "Есеп", "Визитка", "Жүйе", "Баптау", "3D Pip"};
 static const char *const UI_DOW[7] = {"Жексенбі", "Дүйсенбі", "Сейсенбі", "Сәрсенбі", "Бейсенбі", "Жұма", "Сенбі"};
 static const char *const UI_MON[12] = {"қаңтар", "ақпан", "наурыз", "сәуір", "мамыр", "маусым", "шілде", "тамыз", "қыркүйек", "қазан", "қараша", "желтоқсан"};
 static const char *const UI_ACC[7] = {"Жоқ", "Көзілдірік", "Қас", "Қалпақ", "Құлаққап", "Антенна", "Бант"};
@@ -43,6 +43,11 @@ static const uint8_t UI_POMO_W[6] = {25, 50, 15, 90, 45, 30};
 static const uint8_t UI_POMO_B[6] = {5, 10, 3, 15, 10, 5};
 
 static inline int uiSoffIdx(uint16_t v) { for (int i = 0; i < 5; i++) if (UI_SOFF_VAL[i] == v) return i; return 2; }
+
+// Қосымша акцент түстері: көгілдір (тема) = ерекшелік, ақ = негізгі сандар, қызғылт сары = назар аудару керек нәрсе
+#define UI_RGB(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
+#define UI_ORANGE UI_RGB(255, 159, 67)
+#define UI_WHITE UI_RGB(240, 244, 247)
 
 // Беттер сызуға қажет барлық күй (ino әр кадрда толтырады)
 struct UiCtx {
@@ -107,6 +112,7 @@ template <class G> static inline void uiIcon(G *g, int app, int x, int y, int s,
     case APP_STATS: icoBars(g, x, y, s, c); break;
     case APP_CARD: icoQr(g, x, y, s, c); break;
     case APP_SYSTEM: icoGear(g, x, y, s, c); break;
+    case APP_PIP3D: icoCube(g, x, y, s, c); break;
     default: icoSliders(g, x, y, s, c); break;
   }
 }
@@ -118,9 +124,10 @@ template <class G> static inline void uiDrawLauncher(G *g, const UiCtx &u) {
     if (app >= APP_N) break;
     int x, y, w, h; uiGrid(UI_LAUNCH_TOP, UI_LAUNCH_H, i, &x, &y, &w, &h);
     bool on = (app == APP_FOCUS && u.pomoOn) || (app == APP_TIMER && u.tmrOn);
-    uiTile(g, x, y, w, h, u.c, on);
-    uiIcon(g, app, x + 26, y + 14, 36, u.c);
-    kzDraw(g, KZ_S, x + w / 2, y + 62, UI_APP_NAME[app], on ? u.c : dim565(u.c, 0.75f), KZ_CENTER);
+    uint16_t ac = on ? UI_ORANGE : u.c;
+    uiTile(g, x, y, w, h, ac, on);
+    uiIcon(g, app, x + 26, y + 14, 36, ac);
+    kzDraw(g, KZ_S, x + w / 2, y + 62, UI_APP_NAME[app], on ? UI_ORANGE : dim565(u.c, 0.75f), KZ_CENTER);
   }
   for (int p = 0; p < 2; p++) g->fillCircle(UI_W / 2 - 8 + p * 16, 268, p == u.launchPage ? 4 : 3, p == u.launchPage ? u.c : dim565(u.c, 0.25f));
 }
@@ -168,7 +175,7 @@ template <class G> static inline void uiDrawQuick(G *g, const UiCtx &u) {
 template <class G> static inline void uiDrawToday(G *g, const UiCtx &u) {
   g->fillRoundRect(UI_W / 2 - 22, UI_H - 10, 44, 4, 2, dim565(u.c, 0.3f));
   if (u.timeOk) {
-    strokeTime(g, UI_W / 2, 40, 30, 50, 4, u.c, u.hh, u.mm);
+    strokeTime(g, UI_W / 2, 40, 30, 50, 4, UI_WHITE, u.hh, u.mm);
     char d[40]; snprintf(d, sizeof(d), "%s, %d %s", UI_DOW[u.wday % 7], u.mday, UI_MON[u.mon % 12]);
     kzDraw(g, KZ_S, UI_W / 2, 76, d, dim565(u.c, 0.7f), KZ_CENTER);
   } else {
@@ -186,8 +193,9 @@ template <class G> static inline void uiDrawToday(G *g, const UiCtx &u) {
   for (int i = 0; i < 6; i++) {
     int x = 12 + (i % 3) * 96, y = 104 + (i / 3) * 88, w = 88, h = 80;
     bool on = (i == 3 && u.todayMin > 0) || (i == 5 && u.notif > 0) || (i == 1 && u.chg);
-    uiTile(g, x, y, w, h, u.c, on);
-    uint16_t ic = u.c;
+    bool warn = (i == 5 && u.notif > 0) || (i == 1 && u.bat >= 0 && u.bat < 20 && !u.chg);
+    uiTile(g, x, y, w, h, warn ? UI_ORANGE : u.c, on);
+    uint16_t ic = warn ? UI_ORANGE : u.c;
     int ix = x + 29, iy = y + 8;
     switch (i) {
       case 0: if (u.wxKnown) {
@@ -203,7 +211,7 @@ template <class G> static inline void uiDrawToday(G *g, const UiCtx &u) {
       case 4: glyphSparkle(g, ix, iy, 30, ic); break;
       default: glyphExclaim(g, ix, iy, 30, u.notif > 0 ? ic : dim565(ic, 0.4f)); break;
     }
-    uint16_t vc = i == 5 && u.notif == 0 ? dim565(u.c, 0.5f) : u.c;
+    uint16_t vc = i == 5 && u.notif == 0 ? dim565(u.c, 0.5f) : (warn ? UI_ORANGE : UI_WHITE);
     if (unit[i][0]) {                                // сан үлкен, өлшем бірлігі кішкентай
       int wn = kzWidth(KZ_M, val[i]), wu = kzWidth(KZ_S, unit[i]), sx = x + (w - (wn + 4 + wu)) / 2;
       kzDraw(g, KZ_M, sx, y + 40, val[i], vc, KZ_LEFT);
@@ -258,11 +266,11 @@ template <class G> static inline void uiDrawSystem(G *g, const UiCtx &u) {
   add("Нұсқа", true, u.ver);
   for (int i = 0; i < n; i++) {
     int y = 34 + i * 25;
-    uint16_t col = r[i].ok ? dim565(u.c, 0.8f) : u.c;
+    uint16_t col = r[i].ok ? dim565(u.c, 0.8f) : UI_ORANGE;
     if (r[i].ok) g->fillCircle(20, y + 10, 3, dim565(u.c, 0.5f));
-    else { StrokePath a, c2; a.pt(0, 0); a.pt(1, 1); c2.pt(1, 0); c2.pt(0, 1); strokePoly(g, a, 15, y + 5, 10, 10, 2, u.c); strokePoly(g, c2, 15, y + 5, 10, 10, 2, u.c); }
+    else { StrokePath a, c2; a.pt(0, 0); a.pt(1, 1); c2.pt(1, 0); c2.pt(0, 1); strokePoly(g, a, 15, y + 5, 10, 10, 2, UI_ORANGE); strokePoly(g, c2, 15, y + 5, 10, 10, 2, UI_ORANGE); }
     kzDraw(g, KZ_S, 34, y + 1, r[i].l, col, KZ_LEFT);
-    kzDraw(g, KZ_S, UI_W - 16, y + 1, r[i].v, r[i].ok ? dim565(u.c, 0.55f) : u.c, KZ_RIGHT);
+    kzDraw(g, KZ_S, UI_W - 16, y + 1, r[i].v, r[i].ok ? dim565(u.c, 0.55f) : UI_ORANGE, KZ_RIGHT);
   }
 }
 
@@ -275,13 +283,13 @@ template <class G> static inline void uiDrawPicker(G *g, const UiCtx &u, bool po
     char a[16], b[24];
     if (pomo) { snprintf(a, sizeof(a), "%d", UI_POMO_W[i]); snprintf(b, sizeof(b), "демал. %d", UI_POMO_B[i]); }
     else { snprintf(a, sizeof(a), "%d", UI_TMR_MIN[i]); snprintf(b, sizeof(b), "мин"); }
-    strokeNumber(g, x + w / 2, y + 28, atoi(a), 14, 26, 3, u.c);
+    strokeNumber(g, x + w / 2, y + 28, atoi(a), 14, 26, 3, UI_WHITE);
     kzDraw(g, KZ_S, x + w / 2, y + 48, b, dim565(u.c, 0.6f), KZ_CENTER);
   }
   bool running = pomo ? u.pomoOn : u.tmrOn;
   if (running) {
-    uiTile(g, 12, 212, 280, 44, u.c, true);
-    kzDraw(g, KZ_M, UI_W / 2, 218, "Тоқтату", u.c, KZ_CENTER);
+    uiTile(g, 12, 212, 280, 44, UI_ORANGE, true);
+    kzDraw(g, KZ_M, UI_W / 2, 218, "Тоқтату", UI_ORANGE, KZ_CENTER);
   } else {
     kzDraw(g, KZ_S, UI_W / 2, 224, pomo ? "жұмыс · демалыс, минут" : "минут", dim565(u.c, 0.35f), KZ_CENTER);
   }

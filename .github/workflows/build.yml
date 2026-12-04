@@ -20,11 +20,17 @@ jobs:
           arduino-cli core install esp32:esp32@3.3.11
       - name: Waveshare libraries
         run: git clone --depth 1 https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C ws
+      - name: a3d (3D renderer)
+        run: |
+          mkdir -p libs3d
+          git clone https://github.com/0015/a3d libs3d/a3d
+          git -C libs3d/a3d checkout c007e42
       - name: Compile
         run: |
           arduino-cli compile \
             --fqbn esp32:esp32:esp32s3:FlashSize=32M,PartitionScheme=app5M_fat24M_32MB,PSRAM=opi,CDCOnBoot=cdc \
             --libraries ws/examples/arduino/libraries \
+            --libraries libs3d \
             --output-dir out src/EyePet
       - name: Collect binaries
         run: |

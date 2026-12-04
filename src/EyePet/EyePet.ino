@@ -53,7 +53,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.0.0-dev"
+#define FW_VERSION  "2.1.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -113,6 +113,7 @@ bool bSeeded = false;
 // ауа райы (телефоннан келеді; drawClock қолданады, сондықтан осы жерде)
 uint32_t tmrEndAt = 0;             // таймер аяқталатын millis(); 0 = таймер жоқ
 void screenWake(uint32_t now);     // алдын ала жариялау (Life блогы қолданады)
+#include "Pip3D.h"
 void showToast(const char *t, uint32_t now);
 uint8_t clockStyle = 0;            // 0 сандар, 1 + күні, 2 + секунд сызығы
 uint32_t weatherUntil = 0;         // ауа райы картасы көрінетін мерзім
@@ -699,7 +700,7 @@ void drawBreathe(uint32_t now) {
 // Оятқыш/таймер дабылы: жиек жыпылықтайды
 void drawAlert(uint32_t now) {
   if ((now / 500) % 2) {
-    for (int k = 0; k < 4; k++) canvas->drawRoundRect(k, k, CANVAS_W - 2 * k, CANVAS_H - 2 * k, 40, face.colAcc);
+    for (int k = 0; k < 4; k++) canvas->drawRoundRect(k, k, CANVAS_W - 2 * k, CANVAS_H - 2 * k, 40, UI_ORANGE);
   }
 }
 
@@ -1383,6 +1384,13 @@ void setup() {
 
 void loop() {
   uint32_t now = millis();
+
+  if (p3dOn) {                                   // 3D Pip: рендер тікелей экранға, басқа бәрі кідіреді
+    if (!pip3dTick(now)) pip3dExit(now);
+    readSerial(now);
+    linkTick(now);
+    return;
+  }
 
   gestUpdate(now);                               // басу, свайп, ұзақ басу (Nav.ino)
   uiTimeout(now);
