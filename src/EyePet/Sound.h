@@ -15,7 +15,7 @@
 #define SND_PIN_DI 10
 #define SND_PIN_PA 46
 
-enum { SND_BOOT, SND_PIP, SND_TAP, SND_UP, SND_ALARM, SND_TIMER, SND_WORK, SND_BREAK, SND_NOTIF, SND_FANFARE, SND_N };
+enum { SND_BOOT, SND_PIP, SND_TAP, SND_UP, SND_ALARM, SND_TIMER, SND_WORK, SND_BREAK, SND_NOTIF, SND_FANFARE, SND_HUG, SND_N };
 
 struct SNote { float f0, f1; uint16_t ms; uint8_t amp; };   // f0 = 0: үзіліс
 struct SSeq { const SNote *n; uint8_t cnt; bool loop; };
@@ -44,13 +44,14 @@ static const SNote SQ_TIMER[] = {{N_C6, N_C6, 170, 220}, {N_G5, N_G5, 170, 200},
 static const SNote SQ_WORK[] = {{N_E5, N_E5, 120, 170}, {N_A5, N_A5, 120, 180}, {N_C6, N_C6, 420, 200}};
 static const SNote SQ_BREAK[] = {{N_C6, N_C6, 120, 170}, {N_A5, N_A5, 120, 170}, {N_E5, N_E5, 420, 160}};
 static const SNote SQ_NOTIF[] = {{N_E6, N_E6, 90, 170}, {0, 0, 40, 0}, {N_C6, N_C6, 260, 170}};
+static const SNote SQ_HUG[] = {{N_E5, N_E5, 150, 110}, {N_G5, N_G5, 150, 120}, {N_A5, N_A5, 560, 130}};
 static const SNote SQ_FANFARE[] = {{N_C5, N_C5, 100, 170}, {N_E5, N_E5, 100, 170}, {N_G5, N_G5, 100, 180}, {N_C6, N_C6, 100, 190},
                                    {N_G5, N_G5, 80, 170}, {N_C6, N_C6, 80, 190}, {N_E6, N_E6, 560, 220}};
 
 #define SEQ(a, l) {a, (uint8_t)(sizeof(a) / sizeof(a[0])), l}
 static const SSeq SND_SEQ[SND_N] = {
   SEQ(SQ_BOOT, false), SEQ(SQ_PIP, false), SEQ(SQ_TAP, false), SEQ(SQ_UP, false), SEQ(SQ_ALARM, true),
-  SEQ(SQ_TIMER, true), SEQ(SQ_WORK, false), SEQ(SQ_BREAK, false), SEQ(SQ_NOTIF, false), SEQ(SQ_FANFARE, false),
+  SEQ(SQ_TIMER, true), SEQ(SQ_WORK, false), SEQ(SQ_BREAK, false), SEQ(SQ_NOTIF, false), SEQ(SQ_FANFARE, false), SEQ(SQ_HUG, false),
 };
 
 struct SndItem { int8_t id; float f0, f1; uint16_t ms; uint8_t amp; };   // id < 0: бір нота

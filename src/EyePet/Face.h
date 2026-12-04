@@ -13,12 +13,6 @@ static inline uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
   return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
 }
 // RGB565 түсін f есе күңгірттеу (0..1). AMOLED-та қара = өшіп тұрған пиксель.
-static inline uint16_t dim565(uint16_t c, float f) {
-  uint16_t r = (uint16_t)(((c >> 11) & 31) * f);
-  uint16_t g = (uint16_t)(((c >> 5) & 63) * f);
-  uint16_t b = (uint16_t)((c & 31) * f);
-  return (r << 11) | (g << 5) | b;
-}
 
 enum Mood : uint8_t { M_NORMAL, M_HAPPY, M_SLEEPY, M_SURPRISED, M_SAD, M_DIZZY, M_YAWN, M_COUNT };
 

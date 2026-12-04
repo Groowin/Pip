@@ -28,6 +28,15 @@ struct StrokePath {
 
 #define SP_PI 3.14159265f
 
+// RGB565 түсін f (0..1) есе күңгірттейді
+static inline uint16_t dim565(uint16_t c, float f) {
+  uint16_t r = (uint16_t)(((c >> 11) & 31) * f);
+  uint16_t g = (uint16_t)(((c >> 5) & 63) * f);
+  uint16_t b = (uint16_t)((c & 31) * f);
+  return (r << 11) | (g << 5) | b;
+}
+
+
 // Бір санның сызықтарын path-қа салады. Қайтарады: жол саны (кейбір сандар 2 сызықтан тұрады, 2-ші path2-де).
 static inline void strokeBuild(int d, StrokePath &a, StrokePath &b) {
   a.clear(); b.clear();

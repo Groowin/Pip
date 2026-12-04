@@ -1,0 +1,307 @@
+// Nav.ino - ым-ишара (басу, свайп, ұзақ басу), беттер арасындағы навигация және меню әрекеттері.
+// Свайптар:  ->  Қолданбалар,  ↓  Жылдам баптаулар,  ↑  Бүгін,  <-  Баптау.  Кері қайту: қарама-қарсы свайп немесе жоғарғы жиекті басу.
+
+enum { DIR_RIGHT = 0, DIR_LEFT = 1, DIR_DOWN = 2, DIR_UP = 3 };
+
+struct Gest {
+  bool down = false, longDone = false, ignore = false, slider = false;
+  int x0 = 0, y0 = 0, x = 0, y = 0;
+  uint32_t t0 = 0, seen = 0, poll = 0;
+} gs;
+int launchPage = 0;
+uint32_t uiLastAct = 0;
+uint8_t volBeforeMute = 55;
+
+// ---------- беттер ----------
+void uiCloseOverlays() {
+  qrUntil = statsUntil = weatherUntil = clockUntil = 0;
+  breatheOn = false;
+}
+void uiOpen(UiPage p, uint32_t now) {
+  uiCloseOverlays();
+  if (p == UI_LAUNCH && uiPage != UI_LAUNCH) launchPage = 0;
+  uiPage = p;
+  uiLastAct = now;
+  soundPlay(SND_TAP);
+}
+void uiClose(uint32_t now) {
+  uiPage = UI_FACE;
+  lastAct = now;
+}
+void uiTimeout(uint32_t now) {
+  if (uiPage != UI_FACE && now - uiLastAct > 25000UL) uiClose(now);
+}
+
+void uiFill(UiCtx &u, uint32_t now) {
+  u.c = face.colAcc;
+  for (int i = 0; i < THEME_N && i < 6; i++) u.theme[i] = rgb565(THEMES[i].ar, THEMES[i].ag, THEMES[i].ab);
+  u.nTheme = THEME_N > 6 ? 6 : THEME_N;
+  u.themeIdx = themeIdx;
+  u.launchPage = launchPage;
+  u.ble = bleEnabled;
+#if ENABLE_LINK
+  u.bleConn = phoneLink.connected;
+#endif
+  u.wifi = wifiEnabled;
+  u.wifiBusy = wifiState == 1;
+  u.wifiOk = false;
+  u.vol = sndVol; u.aod = aodMode; u.clk = clockStyle; u.acc = stA; u.soff = screenOffS;
+  u.minimal = face.minimal;
+  u.bat = batPct; u.chg = charging;
+  u.lv = lvOf(bondXp) + 1; u.lvp = lvProgress(bondXp);
+  uint32_t today = todayNum();
+  u.todayMin = today ? dayGet(dayLog, today, 0) : 0;
+  u.streak = today ? dayStreak(dayLog, today) : 0;
+  u.notif = notifN;
+  u.timeOk = timeSyncAt != 0;
+  if (u.timeOk) {
+    time_t n = time(nullptr);
+    struct tm t;
+    localtime_r(&n, &t);
+    u.hh = t.tm_hour; u.mm = t.tm_min; u.ss = t.tm_sec; u.wday = t.tm_wday; u.mday = t.tm_mday; u.mon = t.tm_mon;
+  }
+  u.wxKnown = wxKnown; u.wxKind = wxKind; u.wxTemp = wxTemp;
+  u.okTouch = touchOk; u.okImu = imuOk; u.okPmu = pmuOk; u.okSnd = sndReady;
+  u.heapKb = ESP.getFreeHeap() / 1024;
+  u.upMin = now / 60000UL;
+  u.ver = FW_VERSION;
+  u.tmrOn = tmrEndAt != 0;
+  u.pomoOn = pomoOn;
+}
+
+void uiDraw(uint32_t now) {
+  UiCtx u;
+  uiFill(u, now);
+  canvas->fillScreen(0);
+  switch (uiPage) {
+    case UI_LAUNCH: uiDrawLauncher(canvas, u); break;
+    case UI_QUICK: uiDrawQuick(canvas, u); break;
+    case UI_TODAY: uiDrawToday(canvas, u); break;
+    case UI_SETTINGS: uiDrawSettings(canvas, u); break;
+    case UI_SYSTEM: uiDrawSystem(canvas, u); break;
+    case UI_PICK_TIMER: uiDrawPicker(canvas, u, false); break;
+    case UI_PICK_POMO: uiDrawPicker(canvas, u, true); break;
+    default: break;
+  }
+}
+
+// Жиектердегі кішкентай жебелер: свайп бар екенін ескертеді (қосылғанда және оянғанда бірнеше секунд)
+void drawHints(uint32_t now) {
+  if (hintUntil <= now || gameOn || ringing) return;
+  float k = 0.25f + 0.2f * (0.5f + 0.5f * sinf((float)(now % 1400) / 1400.0f * 6.2832f));
+  uint16_t c = dim565(face.colAcc, k);
+  StrokePath r, l, d, up;
+  r.pt(0, 0); r.pt(1, .5f); r.pt(0, 1);
+  l.pt(1, 0); l.pt(0, .5f); l.pt(1, 1);
+  d.pt(0, 0); d.pt(.5f, 1); d.pt(1, 0);
+  up.pt(0, 1); up.pt(.5f, 0); up.pt(1, 1);
+  strokePoly(canvas, r, 6, CANVAS_H / 2 - 7, 8, 14, 2, c);
+  strokePoly(canvas, l, CANVAS_W - 14, CANVAS_H / 2 - 7, 8, 14, 2, c);
+  strokePoly(canvas, up, CANVAS_W / 2 - 7, CANVAS_H - 12, 14, 8, 2, c);
+  if (!pomoOn && !tmrEndAt) strokePoly(canvas, d, CANVAS_W / 2 - 7, 22, 14, 8, 2, c);
+}
+
+// ---------- баптауларды өзгерту (меню және команда үшін ортақ) ----------
+void setVolume(int v, bool save) {
+  soundSetVolume(v);
+  if (v > 0) volBeforeMute = (uint8_t)v;
+  if (save) prefs.putUChar("vol", sndVol);
+}
+void cycleScreenOff() {
+  int i = (uiSoffIdx(screenOffS) + 1) % 5;
+  screenOffS = UI_SOFF_VAL[i];
+  prefs.putUShort("soff", screenOffS);
+}
+void cycleAod() {
+  aodMode = (aodMode + 1) % 3;
+  prefs.putUChar("aod", aodMode);
+}
+void setAccessory(int a) {
+  stA = (uint8_t)(a % 7);
+  face.accessory = stA;
+  prefs.putUChar("sa", stA);
+}
+void pickTheme(int k) {
+  styleSet = false;
+  prefs.putUChar("ss", 0);
+  prefs.putUChar("th", (uint8_t)k);
+  themeSaved = (uint8_t)k;
+  applyTheme(k);
+}
+
+// ---------- меню ішінде басу ----------
+void menuTap(uint32_t now, int cx, int cy) {
+  UiCtx u;
+  uiFill(u, now);
+  int val = 0;
+  int a = uiHit(uiPage, u, cx, cy, &val);
+  uiLastAct = now;
+  if (a == UA_NONE) return;
+  if (a == UA_BACK) { if (uiPage == UI_SYSTEM || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) uiPage = UI_LAUNCH; else uiClose(now); soundPlay(SND_TAP); return; }
+  bool st = false;                                   // баптау өзгерді: телефонға хабарлаймыз
+  if (a >= UA_APP0 && a < UA_APP0 + APP_N) {
+    int app = a - UA_APP0;
+    soundPlay(SND_TAP);
+    switch (app) {
+      case APP_CLOCK: uiClose(now); clockUntil = now + 6000; break;
+      case APP_WEATHER: uiClose(now); weatherUntil = now + 6000; break;
+      case APP_FOCUS: uiPage = UI_PICK_POMO; break;
+      case APP_TIMER: uiPage = UI_PICK_TIMER; break;
+      case APP_BREATHE: uiClose(now); breatheStartNow(now); break;
+      case APP_GAME: uiClose(now); gameStart(now); break;
+      case APP_STATS: uiClose(now); statsUntil = now + 12000; break;
+      case APP_CARD: uiClose(now); if (nameW) nameUntil = now + 5000; else if (qrN) qrUntil = now + 20000; else showToast("Визитка жоқ (Studio)", now); break;
+      case APP_SYSTEM: uiPage = UI_SYSTEM; break;
+      default: uiPage = UI_SETTINGS; break;
+    }
+    return;
+  }
+  if (a >= UA_Q0 && a < UA_Q0 + 6) {
+    switch (a - UA_Q0) {
+      case 0: toggleBle(now); break;
+      case 1: toggleWifi(now); break;
+      case 2: setVolume(sndVol > 0 ? 0 : (volBeforeMute ? volBeforeMute : 55), true); soundPlay(SND_TAP); break;
+      case 3: cycleAod(); break;
+      case 4: cycleScreenOff(); break;
+      default: face.minimal = !face.minimal; break;
+    }
+    st = true;
+  } else if (a == UA_VOL) {
+    setVolume(val, true); soundPlay(SND_TAP); st = true;
+  } else if (a >= UA_TH0 && a < UA_TH0 + 6) {
+    pickTheme(a - UA_TH0); soundPlay(SND_TAP); st = true;
+  } else if (a >= UA_S0 && a < UA_S0 + 5) {
+    switch (a - UA_S0) {
+      case 1: clockStyle = (clockStyle + 1) % 3; prefs.putUChar("clk", clockStyle); clockUntil = now + 3500; uiClose(now); break;
+      case 2: setAccessory(stA + 1); break;
+      case 3: cycleScreenOff(); break;
+      case 4: cycleAod(); break;
+      default: break;
+    }
+    soundPlay(SND_TAP);
+    st = true;
+  } else if (a == UA_T_WX) {
+    uiClose(now); weatherUntil = now + 6000;
+  } else if (a == UA_T_LV) {
+    uiClose(now); statsUntil = now + 12000;
+  } else if (a >= UA_P0 && a < UA_P0 + 6) {
+    int i = a - UA_P0;
+    char b[28];
+    if (uiPage == UI_PICK_POMO) {
+      pomoStart(UI_POMO_W[i], UI_POMO_B[i], now);
+      snprintf(b, sizeof(b), "Фокус: %d мин", UI_POMO_W[i]);
+    } else {
+      tmrEndAt = now + (uint32_t)UI_TMR_MIN[i] * 60000UL;
+      snprintf(b, sizeof(b), "Таймер: %d мин", UI_TMR_MIN[i]);
+      soundPlay(SND_WORK);
+    }
+    uiClose(now);
+    showToast(b, now);
+  } else if (a == UA_PSTOP) {
+    if (uiPage == UI_PICK_POMO) pomoOn = false; else tmrEndAt = 0;
+    uiClose(now);
+    showToast("Тоқтатылды", now);
+  }
+  if (st) emitState();
+}
+
+// ---------- свайп ----------
+void openByDir(int dir, uint32_t now) {
+  switch (dir) {
+    case DIR_RIGHT: uiOpen(UI_LAUNCH, now); break;
+    case DIR_DOWN: uiOpen(UI_QUICK, now); break;
+    case DIR_UP: uiOpen(UI_TODAY, now); break;
+    default: uiOpen(UI_SETTINGS, now); break;
+  }
+}
+int backDir(UiPage p) {
+  switch (p) {
+    case UI_LAUNCH: return DIR_LEFT;
+    case UI_QUICK: return DIR_UP;
+    case UI_TODAY: return DIR_DOWN;
+    default: return DIR_RIGHT;                       // Баптау, Жүйе, таңдау беттері
+  }
+}
+void onSwipe(uint32_t now, int dir) {
+  lastAct = now;
+  if (ringing) { stopRing(now); return; }
+  if (gameOn) return;
+  if (uiPage == UI_FACE) {
+    if (qrUntil > now || statsUntil > now || weatherUntil > now || breatheOn) { uiCloseOverlays(); return; }
+    openByDir(dir, now);
+    return;
+  }
+  uiLastAct = now;
+  if (uiPage == UI_LAUNCH) {                         // беттер аралығы: ← келесі бет, → алдыңғы бет
+    if (dir == DIR_LEFT) { if (launchPage < (APP_N - 1) / 6) { launchPage++; soundPlay(SND_TAP); } else uiClose(now); }
+    else if (dir == DIR_RIGHT) { if (launchPage > 0) { launchPage--; soundPlay(SND_TAP); } }
+    else openByDir(dir, now);
+    return;
+  }
+  if (dir == backDir(uiPage)) {
+    if (uiPage == UI_SYSTEM || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) { uiPage = UI_LAUNCH; soundPlay(SND_TAP); }
+    else uiClose(now);
+    return;
+  }
+  openByDir(dir, now);
+}
+
+// ---------- сенсорды оқу: басу / свайп / ұзақ басу ----------
+void gestUpdate(uint32_t now) {
+  if (!touchOk) return;
+  if (!touchFlag && !gs.down) return;
+  if (now - gs.poll < 12) return;
+  gs.poll = now;
+  touchFlag = false;
+  uint8_t n = touch.getPoint(tx, ty, touch.getSupportTouchPoint());
+  if (n > 0) {
+    gs.seen = now; gs.x = tx[0]; gs.y = ty[0];
+    if (!gs.down) {                                  // жаңа басу
+      gs.down = true; gs.longDone = false; gs.slider = false;
+      gs.x0 = gs.x; gs.y0 = gs.y; gs.t0 = now;
+      gs.ignore = !screenOn || aodOn;                // экран сөніп тұрса, басу тек оятады
+      if (gs.ignore) screenWake(now);
+      lastAct = now; uiLastAct = now;
+      if (!gs.ignore && uiPage == UI_QUICK) {        // дыбыс сырғытпасынан бастаса, сүйреуге болады
+        int cy = gs.y0 - CANVAS_Y;
+        if (cy > UI_SLIDER_Y - 22 && cy < UI_SLIDER_Y + 22) gs.slider = true;
+      }
+    }
+    if (gs.ignore) return;
+    if (gs.slider) {                                 // сырғыты: саусақ жүрген сайын деңгей өзгереді
+      int v = (gs.x - CANVAS_X - UI_SLIDER_X0) * 100 / (UI_SLIDER_X1 - UI_SLIDER_X0);
+      setVolume(v < 0 ? 0 : (v > 100 ? 100 : v), false);
+      uiLastAct = now;
+      return;
+    }
+    if (!gs.longDone && now - gs.t0 >= 650 && abs(gs.x - gs.x0) < 24 && abs(gs.y - gs.y0) < 24) {
+      gs.longDone = true;
+      onLongPress(now);
+    }
+  } else if (gs.down && now - gs.seen > 70) {      // саусақ көтерілді
+    gs.down = false;
+    if (gs.ignore) return;
+    if (gs.slider) {
+      gs.slider = false;
+      prefs.putUChar("vol", sndVol);
+      soundPlay(SND_TAP);
+      emitState();
+      return;
+    }
+    if (gs.longDone) return;
+    int dx = gs.x - gs.x0, dy = gs.y - gs.y0, adx = abs(dx), ady = abs(dy);
+    uint32_t dur = now - gs.t0;
+    if (adx >= 48 || ady >= 48) {
+      if (dur > 1200) return;
+      if (adx > ady * 6 / 5) onSwipe(now, dx > 0 ? DIR_RIGHT : DIR_LEFT);
+      else if (ady > adx * 6 / 5) onSwipe(now, dy > 0 ? DIR_DOWN : DIR_UP);
+    } else if (adx < 26 && ady < 26 && dur < 1200) {
+      lastAct = now;
+      if (uiPage != UI_FACE && !ringing) {
+        int cx = gs.x0 - CANVAS_X, cy = gs.y0 - CANVAS_Y;
+        if (cx >= 0 && cy >= 0 && cx < CANVAS_W && cy < CANVAS_H) menuTap(now, cx, cy);
+        else uiLastAct = now;
+      } else onTouch(now, gs.x0, gs.y0);
+    }
+  }
+}

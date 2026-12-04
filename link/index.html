@@ -91,7 +91,7 @@
       <select id="sndSel" disabled>
         <option value="0">Қосылу әуені</option><option value="1">Pip чирік</option><option value="3">Деңгей көтерілді</option>
         <option value="4">Оятқыш</option><option value="5">Таймер</option><option value="6">Жұмыс басталды</option>
-        <option value="7">Демалыс</option><option value="8">Хабарлама</option><option value="9">Рекорд</option>
+        <option value="7">Демалыс</option><option value="8">Хабарлама</option><option value="9">Рекорд</option><option value="10">Құшақ</option>
       </select>
       <button id="btnSnd" disabled>Тыңдау</button>
     </div>
@@ -172,8 +172,8 @@
     <div class="row">
       <label for="sOff">Экран өздігінен сөнеді:</label>
       <select id="sOff" disabled>
-        <option value="10">10 сек</option><option value="30">30 сек</option>
-        <option value="60" selected>1 мин</option><option value="300">5 мин</option><option value="0">сөнбейді</option>
+        <option value="15">15 сек</option><option value="30">30 сек</option>
+        <option value="60" selected>1 мин</option><option value="120">2 мин</option><option value="0">сөнбейді</option>
       </select>
     </div>
     <div class="row">
@@ -247,7 +247,16 @@ function onData(ev) {
     if (l) { log("< " + l, l.startsWith("ERR") ? "err" : "in"); handleReply(l); }
   }
 }
+// Құрылғы күйі (меню арқылы өзгерсе де келеді): беттегі баптауларды соған теңестіреді
+function applyState(l) {
+  const kv = {};
+  l.slice(9).split(" ").forEach((p) => { const i = p.indexOf("="); if (i > 0) kv[p.slice(0, i)] = p.slice(i + 1); });
+  const set = (id, v) => { const el = $(id); if (!el || v === undefined) return; if (el.options && ![...el.options].some((o) => o.value === String(v))) return; el.value = String(v); };
+  set("sClk", kv.clk); set("sAcc", kv.acc); set("sAod", kv.aod); set("sOff", kv.soff);
+  if (kv.vol !== undefined) { $("vol").value = kv.vol; $("volv").textContent = kv.vol; }
+}
 function handleReply(l) {
+  if (l.startsWith("OK state ")) { applyState(l); return; }
   if (l.startsWith("EVT ")) { log("Pip: " + l.slice(4) + " уақыты келді", "in"); return; }
   if (!l.startsWith("OK life ")) return;
   const kv = {};
@@ -294,6 +303,7 @@ async function connect() {
     await send("hello");
     await syncTime();
     await send("radio");
+    await send("state");
     await send("life");
     if ($("city").value.trim()) await syncWeather();
   } catch (e) {

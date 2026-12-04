@@ -6,14 +6,10 @@
 //   PSRAM: OPI PSRAM | USB CDC On Boot: Enabled
 // Кітапханалар: Waveshare 1.75C репозиторийіндегі examples/arduino/libraries папкасы.
 //
-// ЭКРАНДЫ БАСУ (қимыл-әрекеттер):
-//   ортасын бас ............ сипау (қуанады) | ойын кезінде: ештеңе
-//   жоғарғы сол жағы ........ сағатты 4 секунд көрсету
-//   жоғарғы оң жағы ........ аты-жөнді көрсету (ENABLE_PC_CONTROL 1 болса: ДК режимін қосу/өшіру)
-//   төменгі сол жағы ........ келесі түс тақырыбы
-//   төменгі ортасы .......... минимал режимді қосу/өшіру
-//   төменгі оң жағы ......... ойынды бастау / ойыннан шығу
-//   ең жоғарғы жиек (y<48) ... сол жағы Bluetooth, оң жағы Wi-Fi қосу/өшіру (экранда 2 сек жазу шығады)
+// ЫМ-ИШАРА (Nav.ino):
+//   свайп ->  Қолданбалар | свайп ↓ Жылдам баптаулар | свайп ↑ Бүгін | свайп <- Баптау
+//   Pip-тің сол көзі / оң көзі / ауызы ... әртүрлі реакция (5 рет тез бассаңыз ренжиді)
+//   ұзақ басу ....................... құшақтау   |   жоғарғы сол жақ: сағат -> ауа райы, оң жақ: визитка/есеп
 // ОЙЫН: платаны еңкейтіп, сақинаны жарқыраған нүктеге жеткіз. 20 секунд.
 
 #include <Arduino.h>
@@ -35,6 +31,7 @@
 #include "Glyphs.h"
 #include "Life.h"
 #include "Sound.h"
+#include "Ui.h"
 
 // ================= БАПТАУЛАР =================
 #define BRIGHT_NORMAL   120      // экран жарықтығы 0..255 (азырақ = аккумулятор ұзағырақ)
@@ -52,16 +49,11 @@
 #define WIFI_PASS       ""
 #define TZ_STRING       "<+05>-5"  // UTC+5 (Орал, Батыс Қазақстан). Басқа аймақ үшін өзгерт
 
-// Компьютерді блютуз арқылы басқару (дыбыс, play/pause). 1 = қосу.
-// PcControl.h құрастырудан өткен, бірақ платада тексерілмеген; алдымен 0 күйінде негізгі код жұмыс істесін.
-#define ENABLE_PC_CONTROL 0
-
 // Телефонмен BLE байланысы (Android Chrome, бет: link/index.html). 1 = қосу.
-// ENABLE_PC_CONTROL 1 болса, ENABLE_LINK 0 болуы керек: екеуі бір BLE стегін қолданады.
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "1.7.0-dev"
+#define FW_VERSION  "2.0.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -77,10 +69,6 @@ Arduino_CO5300 *gfx = new Arduino_CO5300(
   bus, LCD_RESET, 0 /* rotation */, LCD_WIDTH, LCD_HEIGHT, 6, 0, 0, 0);
 Arduino_Canvas *canvas = new Arduino_Canvas(CANVAS_W, CANVAS_H, gfx, CANVAS_X, CANVAS_Y);
 
-#if ENABLE_PC_CONTROL
-#include "PcControl.h"
-PcControl pc;
-#endif
 #if ENABLE_LINK
 #include "Link.h"
 #endif
@@ -116,9 +104,9 @@ int themeIdx = 0;
 bool touchOk = false, imuOk = false, pmuOk = false;
 float joy = 70;                     // көңіл-күй 0..100
 int batPct = -1;                    // -1 = белгісіз
-bool charging = false, autoSad = false, autoLow = false, faceDown = false, pcMode = false;
-uint32_t lastAct = 0, yawnAt = 0, lastTap = 0, lastShake = 0, lastImu = 0, lastBat = 0;
-uint32_t lastFrame = 0, lastLog = 0, frames = 0, lastBrain = 0, lastGame = 0, clockUntil = 0, lastPcSend = 0;
+bool charging = false, autoSad = false, autoLow = false, faceDown = false;
+uint32_t lastAct = 0, yawnAt = 0, lastShake = 0, lastImu = 0, lastBat = 0;
+uint32_t lastFrame = 0, lastLog = 0, frames = 0, lastBrain = 0, lastGame = 0, clockUntil = 0;
 uint8_t curBright = BRIGHT_NORMAL;
 float bx = 0, by = 0;               // еңкейту базалық деңгейі (баяу бейімделеді)
 bool bSeeded = false;
@@ -135,6 +123,9 @@ uint8_t pomoDone = 0, pomoW = 25, pomoB = 5;
 uint32_t pomoEnd = 0, pomoLen = 0; // фаза аяқталатын millis() және ұзақтығы (мс)
 uint32_t focusTotal = 0, focusLast = 0;   // фокус минуттары (Life және Pomodoro қолданады)
 uint32_t gBest = 0;                // ойындағы ең жақсы нәтиже
+uint8_t themeSaved = 0;            // меню арқылы таңдалған түс стилі
+UiPage uiPage = UI_FACE;           // қазіргі бет (Nav.ino басқарады)
+uint32_t heartUntil = 0, hintUntil = 0;   // құшақ жүрегі, жиек нұсқаулары
 bool wxKnown = false, wxFx = true;
 int wxCode = 0, wxTemp = 0;
 uint8_t wxKind = 0;                 // 0 ашық, 1 бұлтты, 2 жаңбыр, 3 қар, 4 тұман
@@ -261,15 +252,10 @@ void drawClock() {
   canvas->fillRect(30, my - 38, CANVAS_W - 60, 76, 0);
   strokeTime(canvas, CANVAS_W / 2, my, 36, 64, 5, face.colAcc, t.tm_hour, t.tm_min);
   if (clockStyle == 1) {                               // күні: THU 3 DEC
-    static const char *DOW[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
-    static const char *MON[] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
-    char d[16];
-    snprintf(d, sizeof(d), "%s %d %s", DOW[t.tm_wday % 7], t.tm_mday, MON[t.tm_mon % 12]);
-    canvas->fillRect(40, my - 62, CANVAS_W - 80, 20, 0);
-    canvas->setTextColor(dim565(face.colAcc, 0.6f));
-    canvas->setTextSize(2);
-    canvas->setCursor((CANVAS_W - (int)strlen(d) * 12) / 2, my - 60);
-    canvas->print(d);
+    char d[40];
+    snprintf(d, sizeof(d), "%s, %d %s", UI_DOW[t.tm_wday % 7], t.tm_mday, UI_MON[t.tm_mon % 12]);
+    canvas->fillRect(30, my - 64, CANVAS_W - 60, 24, 0);
+    kzDraw(canvas, KZ_S, CANVAS_W / 2, my - 62, d, dim565(face.colAcc, 0.65f), KZ_CENTER);
   } else if (clockStyle == 2) {                        // секунд сызығы
     int bw = 200, bx0 = (CANVAS_W - bw) / 2, by0 = my - 50;
     canvas->fillRoundRect(bx0, by0, bw, 4, 2, dim565(face.colAcc, 0.2f));
@@ -278,11 +264,9 @@ void drawClock() {
   }
   if (wxKnown) {                                       // температура (телефоннан келген соңғы мән)
     char w[12];
-    snprintf(w, sizeof(w), "%d C", wxTemp);
-    canvas->fillRect(60, 24, CANVAS_W - 120, 30, 0);
-    canvas->setTextSize(3);
-    canvas->setCursor((CANVAS_W - (int)strlen(w) * 18) / 2, 28);
-    canvas->print(w);
+    snprintf(w, sizeof(w), "%d°", wxTemp);
+    canvas->fillRect(60, 24, CANVAS_W - 120, 34, 0);
+    kzDraw(canvas, KZ_M, CANVAS_W / 2, 24, w, face.colAcc, KZ_CENTER);
   }
 }
 
@@ -301,7 +285,7 @@ uint8_t notifN = 0;
 uint32_t notifAt = 0;
 // экрандағы қысқа жазу (Bluetooth/Wi-Fi ауыстырғанда)
 uint32_t toastUntil = 0;
-char toastTxt[12] = "";
+char toastTxt[28] = "";
 
 // Жауап: Serial-ға да, телефонға да (BLE) жіберіледі
 struct Reply {
@@ -372,14 +356,14 @@ void showToast(const char *t, uint32_t now) {
 void toggleBle(uint32_t now) {
   prefs.putBool("ble", !bleEnabled);
   applyBle(!bleEnabled);
-  showToast(bleEnabled ? "BT ON" : "BT OFF", now);
+  showToast(bleEnabled ? "Bluetooth қосулы" : "Bluetooth өшірулі", now);
   face.wink(now);
 }
 void toggleWifi(uint32_t now) {
   wifiEnabled = !wifiEnabled;
   prefs.putBool("wifi", wifiEnabled);
   wifiNextAt = wifiEnabled ? now : 0;
-  showToast(wifiEnabled ? "WIFI ON" : "WIFI OFF", now);
+  showToast(wifiEnabled ? "Wi-Fi қосулы" : "Wi-Fi өшірулі", now);
   face.wink(now);
 }
 
@@ -455,12 +439,8 @@ void drawWeather(uint32_t now) {
   int cx = CANVAS_W / 2;
   if (!wxKnown) {
     glyphCloud(canvas, cx - 36, 40, 72, d);
-    canvas->setTextColor(d);
-    canvas->setTextSize(2);
-    canvas->setCursor(cx - 9 * 6, 150);
-    canvas->print("no weather");
-    canvas->setCursor(cx - 9 * 6, 176);
-    canvas->print("open Link");
+    kzDraw(canvas, KZ_M, cx, 140, "Ауа райы жоқ", d, KZ_CENTER);
+    kzDraw(canvas, KZ_S, cx, 176, "Link бетін ашыңыз", dim565(c, 0.3f), KZ_CENTER);
     return;
   }
   time_t n = time(nullptr);
@@ -488,14 +468,11 @@ void drawWeather(uint32_t now) {
   cc.arc(.5f, .5f, .5f, .5f, .25f * SP_PI, 1.75f * SP_PI, 16);
   strokePoly(canvas, cc, ex + 22 + 3, 126 + 3, 34, 78, 6, c);
   uint32_t ago = (now - wxAt) / 60000UL;
-  char b[20];
-  if (ago < 1) snprintf(b, sizeof(b), "now");
-  else if (ago < 120) snprintf(b, sizeof(b), "%um ago", (unsigned)ago);
-  else snprintf(b, sizeof(b), "%uh ago", (unsigned)(ago / 60));
-  canvas->setTextColor(d);
-  canvas->setTextSize(2);
-  canvas->setCursor(cx - (int)strlen(b) * 6, 236);
-  canvas->print(b);
+  char b[28];
+  if (ago < 1) snprintf(b, sizeof(b), "жаңа");
+  else if (ago < 120) snprintf(b, sizeof(b), "%u мин бұрын", (unsigned)ago);
+  else snprintf(b, sizeof(b), "%u сағ бұрын", (unsigned)(ago / 60));
+  kzDraw(canvas, KZ_S, cx, 238, b, d, KZ_CENTER);
 }
 // Күй көрсеткіштері: BT/Wi-Fi нүктелері, хабарлама саны, қысқа жазу
 void drawHud(uint32_t now) {
@@ -522,17 +499,11 @@ void drawHud(uint32_t now) {
     char b[4];
     snprintf(b, sizeof(b), "%d", (int)notifN);
     canvas->fillCircle(CANVAS_W - 34, CANVAS_H - 46, 17, face.colAcc);
-    canvas->setTextColor(0);
-    canvas->setTextSize(2);
-    canvas->setCursor(CANVAS_W - 34 - (int)strlen(b) * 6, CANVAS_H - 54);
-    canvas->print(b);
+    kzDraw(canvas, KZ_S, CANVAS_W - 34, CANVAS_H - 57, b, 0, KZ_CENTER);
   }
   if (toastUntil > now) {
-    canvas->fillRect(70, 26, CANVAS_W - 140, 30, 0);
-    canvas->setTextColor(face.colAcc);
-    canvas->setTextSize(3);
-    canvas->setCursor((CANVAS_W - (int)strlen(toastTxt) * 18) / 2, 30);
-    canvas->print(toastTxt);
+    canvas->fillRect(24, 24, CANVAS_W - 48, 36, 0);
+    kzDraw(canvas, KZ_M, CANVAS_W / 2, 26, toastTxt, face.colAcc, KZ_CENTER);
   }
 }
 
@@ -584,6 +555,7 @@ void bondSaveTick(uint32_t now) {
 void saveDayLog() { prefs.putBytes("dlog", &dayLog, sizeof(dayLog)); }
 void startRingSnd(uint32_t now, int snd) {
   soundPlay(snd);
+  uiPage = UI_FACE;
   ringing = true;
   ringUntil = now + 60000;
   breatheOn = false;
@@ -680,22 +652,15 @@ void drawStats(uint32_t now) {
   (void)now;
   uint16_t c = face.colAcc, d = dim565(c, 0.35f);
   int lv = lvOf(bondXp) + 1;
-  canvas->setTextColor(d);
-  canvas->setTextSize(3);
-  canvas->setCursor(28, 28);
-  canvas->print("LV");
+  kzDraw(canvas, KZ_M, 28, 26, "LV", d, KZ_LEFT);
   strokeNumber(canvas, CANVAS_W / 2 + 14, 40, lv, 28, 48, 5, c);
   canvas->fillRoundRect(52, 78, 200, 8, 4, d);
   int w = (int)(200 * lvProgress(bondXp));
   if (w > 7) canvas->fillRoundRect(52, 78, w, 8, 4, c);
   uint32_t today = todayNum();
   if (!today) {
-    canvas->setTextColor(d);
-    canvas->setTextSize(2);
-    canvas->setCursor(40, 140);
-    canvas->print("sync time to see");
-    canvas->setCursor(40, 164);
-    canvas->print("focus days");
+    kzDraw(canvas, KZ_S, CANVAS_W / 2, 140, "Фокус күндерін көру үшін", d, KZ_CENTER);
+    kzDraw(canvas, KZ_S, CANVAS_W / 2, 164, "уақытты синхрондаңыз (Link)", d, KZ_CENTER);
     return;
   }
   uint16_t mx = 30;
@@ -708,15 +673,10 @@ void drawStats(uint32_t now) {
     canvas->fillRoundRect(x, 196 - h, 20, h, 4, back == 0 ? c : d);
   }
   strokeNumber(canvas, 84, 232, dayGet(dayLog, today, 0), 16, 30, 3, c);
-  canvas->setTextColor(d);
-  canvas->setTextSize(2);
-  canvas->setCursor(84 - 18, 256);
-  canvas->print("min");
+  kzDraw(canvas, KZ_S, 84, 252, "мин", d, KZ_CENTER);
   glyphSparkle(canvas, 176, 218, 28, c);
   strokeNumber(canvas, 232, 232, dayStreak(dayLog, today), 16, 30, 3, c);
-  canvas->setTextColor(d);
-  canvas->setCursor(232 - 18, 256);
-  canvas->print("day");
+  kzDraw(canvas, KZ_S, 232, 252, "күн қатар", d, KZ_CENTER);
 }
 // Тыныс режимі: 4 сек дем алу, 7 сек ұстау, 8 сек шығару
 void drawBreathe(uint32_t now) {
@@ -726,16 +686,13 @@ void drawBreathe(uint32_t now) {
   int cyc = (int)(el / 19000UL);
   float r;
   const char *lbl;
-  if (t < 4000) { r = 28 + 82.0f * t / 4000.0f; lbl = "in"; }
-  else if (t < 11000) { r = 110; lbl = "hold"; }
-  else { r = 110 - 82.0f * (t - 11000) / 8000.0f; lbl = "out"; }
+  if (t < 4000) { r = 28 + 82.0f * t / 4000.0f; lbl = "Дем алыңыз"; }
+  else if (t < 11000) { r = 110; lbl = "Ұстаңыз"; }
+  else { r = 110 - 82.0f * (t - 11000) / 8000.0f; lbl = "Шығарыңыз"; }
   int cx = CANVAS_W / 2, cy = CANVAS_H / 2 - 6;
   canvas->fillCircle(cx, cy, (int)r, d);
   for (int k = 0; k < 3; k++) canvas->drawCircle(cx, cy, (int)r - k, c);
-  canvas->setTextColor(dim565(c, 0.7f));
-  canvas->setTextSize(2);
-  canvas->setCursor(cx - (int)strlen(lbl) * 6, CANVAS_H - 34);
-  canvas->print(lbl);
+  kzDraw(canvas, KZ_M, cx, CANVAS_H - 42, lbl, dim565(c, 0.75f), KZ_CENTER);
   for (int i = 0; i < BREATHE_CYCLES; i++)
     canvas->fillCircle(cx - 18 + i * 12, 16, 4, i <= cyc ? c : d);
 }
@@ -823,6 +780,7 @@ void loadSettings() {
   stA = prefs.getUChar("sa", 0) % 7;
   focusTotal = prefs.getUInt("ftot", 0);
   clockStyle = prefs.getUChar("clk", 0) % 3;
+  themeSaved = prefs.getUChar("th", 0) % THEME_N;
   gBest = prefs.getUInt("gbest", 0);
   soundSetVolume(prefs.getUChar("vol", 55));
   styleSet = prefs.getUChar("ss", 0) == 1;
@@ -877,6 +835,7 @@ void screenWake(uint32_t now) {
   }
   if (screenOn) return;
   screenOn = true;
+  hintUntil = now + 3500;
   gfx->displayOn();
   gfx->setBrightness(curBright);
 }
@@ -896,15 +855,10 @@ void drawFocus() {
   int my = 233 + 112 - CANVAS_Y;
   canvas->fillRect(0, my - 52, CANVAS_W, 104, 0);
   char b[24];
-  canvas->setTextColor(face.colAcc);
-  snprintf(b, sizeof(b), "+%u min", (unsigned)focusLast);
-  canvas->setTextSize(5);
-  canvas->setCursor((CANVAS_W - (int)strlen(b) * 30) / 2, my - 38);
-  canvas->print(b);
-  snprintf(b, sizeof(b), "total %u", (unsigned)focusTotal);
-  canvas->setTextSize(2);
-  canvas->setCursor((CANVAS_W - (int)strlen(b) * 12) / 2, my + 10);
-  canvas->print(b);
+  snprintf(b, sizeof(b), "+%u мин", (unsigned)focusLast);
+  kzDraw(canvas, KZ_L, CANVAS_W / 2, my - 46, b, face.colAcc, KZ_CENTER);
+  snprintf(b, sizeof(b), "барлығы %u мин", (unsigned)focusTotal);
+  kzDraw(canvas, KZ_S, CANVAS_W / 2, my + 8, b, dim565(face.colAcc, 0.6f), KZ_CENTER);
 }
 // Жоғарғы оң жағын басу: аты-жөн -> QR -> жасыру
 void cycleCard(uint32_t now) {
@@ -918,6 +872,22 @@ void cycleCard(uint32_t now) {
   if (nameW) nameUntil = now + 4000;
   else if (qrN) qrUntil = now + 20000;
   else statsUntil = now + 12000;
+}
+
+void pomoStart(int w, int b, uint32_t now) {
+  pomoW = (uint8_t)w; pomoB = (uint8_t)b;
+  pomoOn = true; pomoPhase = 0; pomoDone = 0;
+  pomoLen = pomoW * 60000UL;
+  pomoEnd = now + pomoLen;
+  tmrEndAt = 0; breatheOn = false;
+  face.setMood(M_HAPPY, 1500, now);
+  soundPlay(SND_WORK);
+}
+// Барлық баптауларды телефонға жібереді (Link беті осыдан синхрондалады). Меню арқылы өзгерткенде де шақырылады.
+void emitState() {
+  reply.printf("OK state clk=%d vol=%d aod=%d soff=%u acc=%d th=%d ble=%d wifi=%d wxfx=%d min=%d pomo=%d",
+               (int)clockStyle, (int)sndVol, (int)aodMode, (unsigned)screenOffS, (int)stA, themeIdx,
+               (int)bleEnabled, (int)wifiEnabled, (int)wxFx, (int)face.minimal, (int)pomoOn);
 }
 
 void handleLine(String line, uint32_t now) {
@@ -1089,12 +1059,7 @@ void handleLine(String line, uint32_t now) {
       int w = 25, b = 5;
       if (line.length() > 10) sscanf(line.c_str() + 10, "%d %d", &w, &b);
       if (w < 1 || w > 180 || b < 1 || b > 60) { reply.println("ERR pomo"); return; }
-      pomoW = (uint8_t)w; pomoB = (uint8_t)b;
-      pomoOn = true; pomoPhase = 0; pomoDone = 0;
-      pomoLen = pomoW * 60000UL;
-      pomoEnd = now + pomoLen;
-      tmrEndAt = 0; breatheOn = false;
-      face.setMood(M_HAPPY, 1500, now);
+      pomoStart(w, b, now);
       reply.println("OK pomo start");
     } else if (line == "pomo") {
       reply.printf("OK pomo on=%d phase=%d left=%u done=%d w=%d b=%d\n", (int)pomoOn, (int)pomoPhase,
@@ -1124,6 +1089,8 @@ void handleLine(String line, uint32_t now) {
     prefs.putUChar("clk", clockStyle);
     clockUntil = now + 4000;
     reply.printf("OK clock %d\n", s);
+  } else if (line == "state") {
+    emitState();
   } else if (line == "stop") {
     ringing = false; breatheOn = false; tmrEndAt = 0; pomoOn = false;
     reply.println("OK stop");
@@ -1186,6 +1153,46 @@ void linkTick(uint32_t now) {
 }
 
 // ---------- оқиғалар ----------
+// Pip-тің әр жерін басқанда әртүрлі реакция: сол көз, оң көз, ауыз/иек; тез-тез бассаңыз ренжиді
+uint32_t tapStreakAt = 0;
+uint8_t tapStreak = 0;
+void faceReact(uint32_t now, int x, int y) {
+  lastAct = now;
+  if (now - tapStreakAt > 1500) tapStreak = 0;
+  tapStreakAt = now;
+  if (++tapStreak >= 5) {                          // тым көп басты
+    tapStreak = 0;
+    face.setMood(M_DIZZY, 2400, now);
+    joy = max(0.0f, joy - 10.0f);
+    soundNote(330, 200, 240, 170);
+    showToast("Ой! Бәрі жақсы ма?", now);
+    return;
+  }
+  joy = min(100.0f, joy + 8.0f);
+  if (y >= 270) {                                  // ауыз/иек: күлкі
+    face.setMood(M_HAPPY, 2400, now);
+    soundPip(); soundPip();
+  } else if (x < 233) {                            // сол көз: көзін қысады
+    face.wink(now);
+    face.look(-1.0f, 0.2f);
+    soundPip();
+  } else {                                         // оң көз: таңғалады
+    face.look(1.0f, 0.2f);
+    face.setMood(M_SURPRISED, 1300, now);
+    soundPip();
+  }
+  if (now - lastBondTap > 4000) { lastBondTap = now; bondAdd(1, now); }
+}
+// Ұзақ басу: құшақтау
+void onLongPress(uint32_t now) {
+  if (ringing || gameOn || breatheOn || uiPage != UI_FACE) return;
+  lastAct = now;
+  heartUntil = now + 2600;
+  face.setMood(M_HAPPY, 3200, now);
+  joy = min(100.0f, joy + 25.0f);
+  soundPlay(SND_HUG);
+  if (now - lastBondTap > 1500) { lastBondTap = now; bondAdd(2, now); }
+}
 void onTap(uint32_t now) {
   lastAct = now;
   joy = min(100.0f, joy + 15.0f);
@@ -1215,16 +1222,6 @@ void onPickUp(uint32_t now) {
     face.setMood(M_HAPPY, 1500, now);
   }
 }
-void togglePc(uint32_t now) {
-#if ENABLE_PC_CONTROL
-  pcMode = !pcMode;
-  face.wink(now);
-  Serial.println(pcMode ? "PC mode ON" : "PC mode OFF");
-#else
-  cycleCard(now);
-  face.wink(now);
-#endif
-}
 // Экранның қай жеріне басылғанына қарай әрекет
 void onTouch(uint32_t now, int x, int y) {
   lastAct = now;
@@ -1232,32 +1229,17 @@ void onTouch(uint32_t now, int x, int y) {
   if (breatheOn) { breatheOn = false; face.setMood(M_HAPPY, 1500, now); return; }
   if (statsUntil > now) { statsUntil = 0; return; }
   if (weatherUntil > now) { weatherUntil = 0; return; }
+  if (qrUntil > now) { qrUntil = 0; return; }
   if (gameOn) { if (y > 380 && x > 311) gameEnd(now); return; }
-  if (y < 48 && x >= 163 && x < 303) {          // ең жоғарғы жиек: сол = Bluetooth, оң = Wi-Fi
+  if (y < 110) {                                   // жоғарғы бөлік: сол = сағат (қайта бассаңыз ауа райы), оң = визитка/есеп
     soundPlay(SND_TAP);
-    if (x < 233) toggleBle(now); else toggleWifi(now);
-    return;
-  }
-  if (y < 110) {
-    soundPlay(SND_TAP);
-    if (x < 233) {                                 // 1-басу: сағат, сағат кезінде қайта басу: ауа райы
+    if (x < 233) {
       if (clockUntil > now) { clockUntil = 0; weatherUntil = now + 6000; }
       else clockUntil = now + 4000;
-    } else togglePc(now);
+    } else cycleCard(now);
     return;
   }
-  if (y > 380) {
-    if (x < 155) applyTheme(themeIdx + 1);
-    else if (x < 311) face.minimal = !face.minimal;
-    else gameStart(now);
-    return;
-  }
-#if ENABLE_PC_CONTROL
-  if (pcMode) { pc.press(PC_PLAY_PAUSE); return; }
-#endif
-  if (lastCenterTap && now - lastCenterTap < 900) { lastCenterTap = 0; breatheStartNow(now); return; }   // қос басу = тыныс
-  lastCenterTap = now;
-  onTap(now);
+  faceReact(now, x, y);
 }
 
 // ---------- датчиктер ----------
@@ -1287,12 +1269,6 @@ void readImu(uint32_t now) {
   if (clockUntil > now) face.look(0, 0.8f);
   else if (!still) face.look(dx * TILT_GAIN * TILT_X_SIGN, dy * TILT_GAIN * TILT_Y_SIGN);
 
-#if ENABLE_PC_CONTROL
-  if (pcMode && !gameOn && now - lastPcSend > 300) {   // алға/артқа еңкейту = дыбыс деңгейі
-    if (dy * TILT_Y_SIGN > 0.35f) { pc.press(PC_VOL_UP); lastPcSend = now; }
-    else if (dy * TILT_Y_SIGN < -0.35f) { pc.press(PC_VOL_DOWN); lastPcSend = now; }
-  }
-#endif
 }
 
 void readBattery(uint32_t now) {
@@ -1388,19 +1364,17 @@ void setup() {
 
   if (!soundBegin()) Serial.println("WARN: sound init failed");
   initTime();
-#if ENABLE_PC_CONTROL
-  pc.begin("EyePet");
-#endif
 
   uint32_t now = millis();
   lastAct = lastBrain = lastFrame = lastLog = lastGame = now;
   yawnAt = now + 14000;
+  hintUntil = now + 9000;
   randomSeed(esp_random());
   face.begin(now);
   loadName();
   loadSettings();
   if (nameW) nameUntil = now + 3500;       // қосылғанда аты-жөнді көрсету
-  if (styleSet) applyStyle(); else applyTheme(0);
+  if (styleSet) applyStyle(); else applyTheme(themeSaved);
   face.accessory = stA;
   if (bleEnabled) applyBle(true);
   if (wifiEnabled) wifiNextAt = now + 5000;
@@ -1410,14 +1384,8 @@ void setup() {
 void loop() {
   uint32_t now = millis();
 
-  if (touchFlag) {
-    touchFlag = false;
-    if (touchOk && touch.getPoint(tx, ty, touch.getSupportTouchPoint()) && now - lastTap > 350) {
-      lastTap = now;
-      if (!screenOn || aodOn) screenWake(now);   // экран сөніп тұрса, бірінші басу тек оятады
-      else onTouch(now, tx[0], ty[0]);
-    }
-  }
+  gestUpdate(now);                               // басу, свайп, ұзақ басу (Nav.ino)
+  uiTimeout(now);
   readImu(now);
   readBattery(now);
   readSerial(now);
@@ -1433,6 +1401,8 @@ void loop() {
     if (gameOn) {
       gameStep(now);
       gameDraw(now);
+    } else if (uiPage != UI_FACE) {
+      uiDraw(now);
     } else if (qrUntil > now) {
       canvas->fillScreen(0);
       drawQr();
@@ -1460,10 +1430,12 @@ void loop() {
       if (wxFxActive(now)) drawFx();
       if (clockUntil <= now) drawGlyphs(now);
       drawHud(now);
+      drawHints(now);
+      if (heartUntil > now) {                              // құшақ: соғып тұрған жүрек
+        int hs = 38 + (int)(5 * sinf((float)(now % 700) / 700.0f * 6.2832f));
+        glyphHeart(canvas, CANVAS_W / 2 - hs / 2, 12, hs, face.colAcc);
+      }
       if (ringing) drawAlert(now);
-#if ENABLE_PC_CONTROL
-      if (pcMode) canvas->fillCircle(CANVAS_W / 2, 8, 6, pc.connected ? face.colAcc : dim565(face.colAcc, 0.3f));
-#endif
     }
     canvas->flush();
     frames++;
