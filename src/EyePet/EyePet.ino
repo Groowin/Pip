@@ -15,6 +15,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <WiFi.h>
+#include <esp_task_wdt.h>
 #include <string.h>
 #include <time.h>
 #include <sys/time.h>
@@ -53,7 +54,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.3.0-dev"
+#define FW_VERSION  "2.4.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -113,6 +114,7 @@ bool bSeeded = false;
 // ауа райы (телефоннан келеді; drawClock қолданады, сондықтан осы жерде)
 uint32_t tmrEndAt = 0;             // таймер аяқталатын millis(); 0 = таймер жоқ
 void screenWake(uint32_t now);     // алдын ала жариялау (Life блогы қолданады)
+extern bool safeMode;              // қатарынан қате болса ауыр функциялар өшеді
 #include "Pip3D.h"
 #include "Ota.h"
 void showToast(const char *t, uint32_t now);
@@ -129,6 +131,11 @@ uint32_t pomoEnd = 0, pomoLen = 0; // фаза аяқталатын millis() ж�
 uint32_t focusTotal = 0, focusLast = 0;   // фокус минуттары (Life және Pomodoro қолданады)
 uint32_t gBest = 0;                // ойындағы ең жақсы нәтиже
 uint8_t themeSaved = 0;            // меню арқылы таңдалған түс стилі
+uint8_t dndMode = 0;               // Мазаламау: 0 авто (22-07), 1 өшірулі, 2 қосулы
+int onbStep = 0;                   // бірінші қосылу шебері
+uint8_t rstWhy = 0;                // 0 қуат, 1 жүйелік, 2 қате, 3 кернеу
+bool safeMode = false;             // қатарынан қате болса: ауыр функциялар өшеді
+uint32_t resetArmUntil = 0;
 int uiKeyPrev = 0;                // беттер ауысуын анықтау (Nav.ino)
 UiPage uiPage = UI_FACE;           // қазіргі бет (Nav.ino басқарады)
 uint32_t heartUntil = 0, hintUntil = 0;   // құшақ жүрегі, жиек нұсқаулары
@@ -681,7 +688,9 @@ void lifeTick(uint32_t now) {
     }
   }
 }
-bool isNight() {                                       // 22:00-07:00, тек уақыт расталғанда
+bool isNight() {                                       // 22:00-07:00 (Авто), тек уақыт расталғанда
+  if (dndMode == 1) return false;
+  if (dndMode == 2) return true;
   static uint32_t chk = 0;
   static bool v = false;
   uint32_t n = millis();
@@ -819,6 +828,7 @@ void applyStyle() {
 void loadSettings() {
   screenOffS = prefs.getUShort("soff", 60);
   aodMode = prefs.getUChar("aod", 2) % 3;
+  dndMode = prefs.getUChar("dnd", 0) % 3;
   bondXp = bondSavedXp = prefs.getUInt("bxp", 0);
   lastBonusDay = prefs.getUInt("bday", 0);
   memset(&dayLog, 0, sizeof(dayLog));
@@ -1139,6 +1149,9 @@ void handleLine(String line, uint32_t now) {
     prefs.putUChar("clk", clockStyle);
     clockUntil = now + 4000;
     reply.printf("OK clock %d\n", s);
+  } else if (line == "factory") {
+    reply.println("OK factory");
+    factoryReset();
   } else if (line == "state") {
     emitState();
   } else if (line == "stop") {
@@ -1173,6 +1186,12 @@ void handleLine(String line, uint32_t now) {
   } else if (line.length()) {
     reply.println("ERR unknown");
   }
+}
+void factoryReset() {
+  prefs.clear();
+  Serial.println("factory reset");
+  delay(300);
+  ESP.restart();
 }
 void readSerial(uint32_t now) {
   while (Serial.available()) {
@@ -1424,17 +1443,29 @@ void setup() {
   face.begin(now);
   loadName();
   loadSettings();
+  {                                          // қайта қосылу себебі және қатарынан қате болса қауіпсіз режим
+    esp_reset_reason_t rr = esp_reset_reason();
+    rstWhy = (rr == ESP_RST_PANIC || rr == ESP_RST_INT_WDT || rr == ESP_RST_TASK_WDT || rr == ESP_RST_WDT) ? 2 : (rr == ESP_RST_BROWNOUT ? 3 : (rr == ESP_RST_SW ? 1 : 0));
+    uint8_t bc = prefs.getUChar("bc", 0) + 1;
+    prefs.putUChar("bc", bc);
+    safeMode = rstWhy >= 2 && bc >= 3;
+    if (safeMode) showToast("Қауіпсіз режим", now);
+  }
+  if (!prefs.getBool("onb", false)) { uiPage = UI_ONB; onbStep = 0; uiLastAct = now; }
   if (nameW) nameUntil = now + 3500;       // қосылғанда аты-жөнді көрсету
   if (styleSet) applyStyle(); else applyTheme(themeSaved);
   face.accessory = stA;
   if (bleEnabled) applyBle(true);
   if (wifiEnabled) wifiNextAt = now + 5000;
   soundPlay(SND_BOOT);
+  esp_task_wdt_config_t wc = {.timeout_ms = 20000, .idle_core_mask = 0, .trigger_panic = true};
+  if (esp_task_wdt_reconfigure(&wc) != ESP_OK) esp_task_wdt_init(&wc);
+  esp_task_wdt_add(NULL);                    // loop қатып қалса, 20 секундтан кейін өзі қайта қосылады
 }
 
 // Күн сайын таңертең бір рет: бет көрінгенде есепті шығарады
 void briefCheck(uint32_t now) {
-  if (briefUntil > now || !screenOn || aodOn || gameOn || ringing || uiPage != UI_FACE || p3dOn) return;
+  if (safeMode || briefUntil > now || !screenOn || aodOn || gameOn || ringing || uiPage != UI_FACE || p3dOn) return;
   if (qrUntil > now || statsUntil > now || weatherUntil > now || breatheOn) return;
   uint32_t today = todayNum();
   if (!today || today == briefDay) return;
@@ -1449,6 +1480,14 @@ void briefCheck(uint32_t now) {
 }
 void loop() {
   uint32_t now = millis();
+  esp_task_wdt_reset();
+  static bool bcCleared = false;
+  if (!bcCleared && now > 30000) { bcCleared = true; prefs.putUChar("bc", 0); }    // 30 с тұрақты жұмыс істеді
+  {                                          // экран сөнгенде процессор баяу: аккумулятор үнемделеді
+    static int cpuMhz = 240;
+    int wantMhz = (screenOn || aodOn || otaBusy || wifiState == 1 || ringing || p3dOn) ? 240 : 80;
+    if (wantMhz != cpuMhz) { setCpuFrequencyMhz(wantMhz); cpuMhz = wantMhz; }
+  }
 
   if (p3dOn) {                                   // 3D Pip: рендер тікелей экранға, басқа бәрі кідіреді
     if (!pip3dTick(now)) pip3dExit(now);

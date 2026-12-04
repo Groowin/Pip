@@ -58,7 +58,7 @@ struct SndItem { int8_t id; float f0, f1; uint16_t ms; uint8_t amp; };   // id <
 
 static I2SClass sndI2s;
 static QueueHandle_t sndQ = nullptr;
-static volatile bool sndAbort = false, sndNight = false;
+static volatile bool sndAbort = false, sndNight = false, sndQuiet = false;   // sndQuiet: Мазаламау, тек дабыл мен таймер
 static volatile uint8_t sndVol = 55;     // 0..100
 static bool sndReady = false;
 
@@ -79,7 +79,7 @@ static esp_err_t sndCodecInit() {
 static bool sndPlayNote(float f0, float f1, int ms, int amp) {
   int n = SND_SR * ms / 1000;
   float v = sndVol / 100.0f;
-  float gain = 0.85f * v * sqrtf(v) * (amp / 255.0f) * (sndNight ? 0.5f : 1.0f);
+  float gain = 0.85f * v * sqrtf(v) * (amp / 255.0f) * (sndNight ? 0.75f : 1.0f);
   const int CH = 128;
   int16_t buf[CH * 2];
   float ph = 0;
@@ -147,11 +147,12 @@ static inline bool soundBegin() {
 }
 static inline void soundPlay(int id) {
   if (!sndReady || id < 0 || id >= SND_N) return;
+  if (sndQuiet && id != SND_ALARM && id != SND_TIMER) return;
   SndItem it = {(int8_t)id, 0, 0, 0, 0};
   xQueueSend(sndQ, &it, 0);
 }
 static inline void soundNote(float f0, float f1, int ms, int amp) {
-  if (!sndReady) return;
+  if (!sndReady || sndQuiet) return;
   SndItem it = {-1, f0, f1, (uint16_t)ms, (uint8_t)amp};
   xQueueSend(sndQ, &it, 0);
 }
@@ -171,4 +172,4 @@ static inline void soundScore(int score) {
   soundNote(f, f, 110, 170);
 }
 static inline void soundSetVolume(int v) { sndVol = (uint8_t)(v < 0 ? 0 : (v > 100 ? 100 : v)); }
-static inline void soundSetNight(bool n) { sndNight = n; }
+static inline void soundSetNight(bool n) { sndNight = n; sndQuiet = n; }

@@ -32,6 +32,7 @@ void uiClose(uint32_t now) {
   lastAct = now;
 }
 void uiTimeout(uint32_t now) {
+  if (uiPage == UI_ONB) { uiLastAct = now; return; }
   if (uiPage == UI_UPDATE && otaState == OTA_DOWN) { uiLastAct = now; return; }
   if (uiPage != UI_FACE && now - uiLastAct > 25000UL) uiClose(now);
 }
@@ -69,6 +70,7 @@ void uiFill(UiCtx &u, uint32_t now) {
   u.heapKb = ESP.getFreeHeap() / 1024;
   u.upMin = now / 60000UL;
   u.ver = FW_VERSION;
+  u.onbStep = onbStep; u.dnd = dndMode; u.rstWhy = rstWhy; u.safe = safeMode; u.resetArm = now < resetArmUntil;
   u.fwBuild = FW_BUILD; u.newBuild = otaNewBuild; u.otaPct = otaPct; u.otaErr = otaErr;
   u.otaSt = otaState == OTA_IDLE ? 0 : (otaState == OTA_CHECK ? 1 : (otaState == OTA_UPTODATE ? 2 : (otaState == OTA_AVAIL ? 3 : (otaState == OTA_DOWN ? 4 : (otaState == OTA_DONE ? 5 : 6)))));
   u.tmrOn = tmrEndAt != 0;
@@ -88,6 +90,7 @@ void uiDraw(uint32_t now) {
     case UI_PICK_TIMER: uiDrawPicker(canvas, u, false); break;
     case UI_PICK_POMO: uiDrawPicker(canvas, u, true); break;
     case UI_UPDATE: uiDrawUpdate(canvas, u); break;
+    case UI_ONB: uiDrawOnb(canvas, u); break;
     default: break;
   }
 }
@@ -144,7 +147,7 @@ void menuTap(uint32_t now, int cx, int cy) {
   int a = uiHit(uiPage, u, cx, cy, &val);
   uiLastAct = now;
   if (a == UA_NONE) return;
-  if (a == UA_BACK) { if (uiPage == UI_UPDATE && otaState == OTA_DOWN) return; if (uiPage == UI_SYSTEM || uiPage == UI_UPDATE || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) uiPage = UI_LAUNCH; else uiClose(now); soundPlay(SND_TAP); return; }
+  if (a == UA_BACK) { if (uiPage == UI_ONB) return; if (uiPage == UI_UPDATE && otaState == OTA_DOWN) return; if (uiPage == UI_SYSTEM || uiPage == UI_UPDATE || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) uiPage = UI_LAUNCH; else uiClose(now); soundPlay(SND_TAP); return; }
   bool st = false;                                   // баптау өзгерді: телефонға хабарлаймыз
   if (a >= UA_APP0 && a < UA_APP0 + APP_N) {
     int app = a - UA_APP0;
@@ -163,6 +166,22 @@ void menuTap(uint32_t now, int cx, int cy) {
       case APP_PIP3D: uiClose(now); if (!pip3dStart(now)) showToast("3D іске қосылмады", now); break;
       default: uiPage = UI_SETTINGS; break;
     }
+    return;
+  }
+  if (a == UA_RESET) {
+    soundPlay(SND_TAP);
+    if (now < resetArmUntil) factoryReset(); else resetArmUntil = now + 4000;
+    return;
+  }
+  if (a == UA_ONB_NEXT) {
+    soundPlay(SND_TAP);
+    if (++onbStep > 4) { onbStep = 0; prefs.putBool("onb", true); uiClose(now); soundPlay(SND_UP); }
+    return;
+  }
+  if (a >= UA_OV0 && a < UA_OV0 + 3) {
+    static const uint8_t V[3] = {25, 55, 85};
+    setVolume(V[a - UA_OV0], true);
+    soundPlay(SND_PIP);
     return;
   }
   if (a == UA_UPD) {
@@ -184,12 +203,13 @@ void menuTap(uint32_t now, int cx, int cy) {
     setVolume(val, true); soundPlay(SND_TAP); st = true;
   } else if (a >= UA_TH0 && a < UA_TH0 + 6) {
     pickTheme(a - UA_TH0); soundPlay(SND_TAP); st = true;
-  } else if (a >= UA_S0 && a < UA_S0 + 5) {
+  } else if (a >= UA_S0 && a < UA_S0 + 6) {
     switch (a - UA_S0) {
       case 1: clockStyle = (clockStyle + 1) % 3; prefs.putUChar("clk", clockStyle); clockUntil = now + 3500; uiClose(now); break;
       case 2: setAccessory(stA + 1); break;
       case 3: cycleScreenOff(); break;
       case 4: cycleAod(); break;
+      case 5: dndMode = (dndMode + 1) % 3; prefs.putUChar("dnd", dndMode); break;
       default: break;
     }
     soundPlay(SND_TAP);
@@ -249,6 +269,7 @@ void onSwipe(uint32_t now, int dir) {
     return;
   }
   uiLastAct = now;
+  if (uiPage == UI_ONB) return;
   if (uiPage == UI_LAUNCH) {                         // беттер аралығы: ← келесі бет, → алдыңғы бет
     if (dir == DIR_LEFT) { if (launchPage < (APP_N - 1) / 6) { launchPage++; soundPlay(SND_TAP); } else uiClose(now); }
     else if (dir == DIR_RIGHT) { if (launchPage > 0) { launchPage--; soundPlay(SND_TAP); } }
@@ -336,7 +357,7 @@ void pip3dExit(uint32_t now) {
 }
 
 // ---------- беттер арасындағы жұмсақ ауысу (Apple стилі: баяулай тоқтайтын сырғу) ----------
-int uiKey() { return (int)uiPage * 8 + (uiPage == UI_LAUNCH ? launchPage : 0); }
+int uiKey() { return (int)uiPage * 8 + (uiPage == UI_LAUNCH ? launchPage : (uiPage == UI_ONB ? onbStep : 0)); }
 
 // rect-ті (ox,oy) ығыстырумен фреймбуфердің ішіне көшіру (қиылған)
 void trBlit(uint16_t *dst, const uint16_t *src, int ox, int oy) {
@@ -352,6 +373,7 @@ void trBlit(uint16_t *dst, const uint16_t *src, int ox, int oy) {
 void uiTransition(uint32_t now) {
   int key = uiKey(), prev = uiKeyPrev;
   uiKeyPrev = key;
+  if (safeMode) return;                           // қауіпсіз режим: ауысусыз
   size_t n = (size_t)CANVAS_W * CANVAS_H;
   if (!trA) trA = (uint16_t *)heap_caps_malloc(n * 2, MALLOC_CAP_SPIRAM);
   if (!trB) trB = (uint16_t *)heap_caps_malloc(n * 2, MALLOC_CAP_SPIRAM);

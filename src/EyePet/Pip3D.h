@@ -48,6 +48,7 @@ static void p3dPickClip(int k) {
 // Қайтарады: false = іске қосылмады (жад жетпесе т.б.)
 static bool pip3dStart(uint32_t now) {
   if (p3dOn) return true;
+  if (safeMode) return false;
   if (!p3dLock) p3dLock = xSemaphoreCreateMutex();
   p3dDisplay.width = gfx->width();
   p3dDisplay.height = gfx->height();

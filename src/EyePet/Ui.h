@@ -14,7 +14,7 @@
 #define UI_H 290
 #endif
 
-enum UiPage : uint8_t { UI_FACE, UI_LAUNCH, UI_QUICK, UI_TODAY, UI_SETTINGS, UI_SYSTEM, UI_PICK_TIMER, UI_PICK_POMO, UI_UPDATE };
+enum UiPage : uint8_t { UI_FACE, UI_LAUNCH, UI_QUICK, UI_TODAY, UI_SETTINGS, UI_SYSTEM, UI_PICK_TIMER, UI_PICK_POMO, UI_UPDATE, UI_ONB };
 
 // Әрекет кодтары (uiHit қайтарады)
 enum {
@@ -27,7 +27,8 @@ enum {
   UA_T_WX = 70, UA_T_LV = 71,
   UA_P0 = 80,        // 80..85: таңдау плиткалары
   UA_PSTOP = 90,
-  UA_UPD = 91
+  UA_UPD = 91, UA_RESET = 92, UA_ONB_NEXT = 93,
+  UA_OV0 = 94        // 94..96: шебердегі дыбыс деңгейі
 };
 
 enum { APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SETTINGS, APP_PIP3D, APP_UPDATE, APP_N };
@@ -68,6 +69,7 @@ struct UiCtx {
   bool okTouch = true, okImu = true, okPmu = true, okSnd = true;
   uint32_t heapKb = 0, upMin = 0; const char *ver = "";
   bool tmrOn = false, pomoOn = false;
+  uint8_t onbStep = 0, dnd = 0, rstWhy = 0; bool safe = false, resetArm = false;
   uint8_t otaSt = 0, otaPct = 0; int fwBuild = 0, newBuild = 0; const char *otaErr = "";
 };
 
@@ -84,8 +86,8 @@ static inline void uiGrid(int pageTop, int tileH, int i, int *x, int *y, int *w,
 #define UI_QUICK_H 84
 #define UI_PICK_TOP 44
 #define UI_PICK_H 74
-#define UI_ROW_TOP 38
-#define UI_ROW_H 46
+#define UI_ROW_TOP 34
+#define UI_ROW_H 40
 #define UI_SLIDER_Y 240
 #define UI_SLIDER_X0 56
 #define UI_SLIDER_X1 250
@@ -231,9 +233,10 @@ template <class G> static inline void uiDrawToday(G *g, const UiCtx &u) {
 // ---- Баптаулар ----
 template <class G> static inline void uiDrawSettings(G *g, const UiCtx &u) {
   uiTitle(g, u, "Баптау");
-  static const char *const lab[5] = {"Түс стилі", "Сағат", "Аксессуар", "Экран сөну", "Түнгі сағат"};
-  const char *val[5] = {"", UI_CLK[u.clk % 3], UI_ACC[u.acc % 7], UI_SOFF_TXT[uiSoffIdx(u.soff)], UI_AOD[u.aod % 3]};
-  for (int i = 0; i < 5; i++) {
+  static const char *const lab[6] = {"Түс стилі", "Сағат", "Аксессуар", "Экран сөну", "Түнгі сағат", "Мазаламау"};
+  static const char *const dndT[3] = {"Авто", "Өшірулі", "Қосулы"};
+  const char *val[6] = {"", UI_CLK[u.clk % 3], UI_ACC[u.acc % 7], UI_SOFF_TXT[uiSoffIdx(u.soff)], UI_AOD[u.aod % 3], dndT[u.dnd % 3]};
+  for (int i = 0; i < 6; i++) {
     int y = UI_ROW_TOP + i * UI_ROW_H;
     if (i) g->drawFastHLine(18, y - 1, UI_W - 36, dim565(u.c, 0.15f));
     kzDraw(g, KZ_M, 20, y + 8, lab[i], dim565(u.c, 0.85f), KZ_LEFT);
@@ -253,7 +256,7 @@ template <class G> static inline void uiDrawSettings(G *g, const UiCtx &u) {
 // ---- Жүйе (қате болса анық көрінеді) ----
 template <class G> static inline void uiDrawSystem(G *g, const UiCtx &u) {
   uiTitle(g, u, "Жүйе");
-  struct Row { const char *l; bool ok; char v[24]; } r[10];
+  struct Row { const char *l; bool ok; char v[24]; } r[12];
   int n = 0;
   auto add = [&](const char *l, bool ok, const char *v) { r[n].l = l; r[n].ok = ok; snprintf(r[n].v, 24, "%s", v); n++; };
   add("Сенсорлы экран", u.okTouch, u.okTouch ? "дұрыс" : "қате");
@@ -266,9 +269,15 @@ template <class G> static inline void uiDrawSystem(G *g, const UiCtx &u) {
   char b[24];
   snprintf(b, sizeof(b), "%u КБ", (unsigned)u.heapKb); add("Бос жад", u.heapKb > 40, b);
   snprintf(b, sizeof(b), "%u сағ %u мин", (unsigned)(u.upMin / 60), (unsigned)(u.upMin % 60)); add("Жұмыс уақыты", true, b);
-  add("Нұсқа", true, u.ver);
+  {
+    static const char *const W[4] = {"қуат", "жүйелік", "қате", "кернеу"};
+    snprintf(b, sizeof(b), "%s", u.safe ? "қауіпсіз" : W[u.rstWhy % 4]);
+    add("Соңғы старт", u.rstWhy < 2, b);
+  }
+  if (u.resetArm) add("Бәрі өшеді. Растау?", false, "бас");
+  else add("Нұсқа", true, u.ver);
   for (int i = 0; i < n; i++) {
-    int y = 34 + i * 25;
+    int y = 32 + i * 23;
     uint16_t col = r[i].ok ? dim565(u.c, 0.8f) : UI_ORANGE;
     if (r[i].ok) g->fillCircle(20, y + 10, 3, dim565(u.c, 0.5f));
     else { StrokePath a, c2; a.pt(0, 0); a.pt(1, 1); c2.pt(1, 0); c2.pt(0, 1); strokePoly(g, a, 15, y + 5, 10, 10, 2, UI_ORANGE); strokePoly(g, c2, 15, y + 5, 10, 10, 2, UI_ORANGE); }
@@ -333,6 +342,67 @@ template <class G> static inline void uiDrawUpdate(G *g, const UiCtx &u) {
   }
 }
 
+// ---- Бірінші қосылу шеберi ----
+template <class G> static inline void uiDrawOnb(G *g, const UiCtx &u) {
+  int cx = UI_W / 2, st = u.onbStep;
+  for (int i = 0; i < 5; i++) g->fillCircle(cx - 24 + i * 12, 276, 3, i <= st ? u.c : dim565(u.c, 0.2f));
+  const char *btn = "Келесі";
+  char b[40];
+  switch (st) {
+    case 0:
+      kzDraw(g, KZ_L, cx, 62, "Сәлем!", UI_WHITE, KZ_CENTER);
+      kzDraw(g, KZ_M, cx, 126, "Мен Pip.", u.c, KZ_CENTER);
+      kzDraw(g, KZ_S, cx, 168, "Бірнеше қадамда таныса отырайық", dim565(u.c, 0.6f), KZ_CENTER);
+      btn = "Бастау";
+      break;
+    case 1:
+      kzDraw(g, KZ_M, cx, 18, "Түс таңдаңыз", UI_WHITE, KZ_CENTER);
+      for (int k = 0; k < u.nTheme && k < 6; k++) {
+        int tx = 56 + (k % 3) * 96, ty = 96 + (k / 3) * 64;
+        g->fillCircle(tx, ty, 16, u.theme[k]);
+        if (k == u.themeIdx) for (int r = 21; r <= 22; r++) g->drawCircle(tx, ty, r, u.theme[k]);
+      }
+      break;
+    case 2: {
+      kzDraw(g, KZ_M, cx, 18, "Дыбыс деңгейі", UI_WHITE, KZ_CENTER);
+      static const char *const L[3] = {"Тыныш", "Орташа", "Қатты"};
+      static const int V[3] = {25, 55, 85};
+      int sel = u.vol < 40 ? 0 : (u.vol < 70 ? 1 : 2);
+      for (int i = 0; i < 3; i++) {
+        uiTile(g, 12 + i * 96, 90, 88, 80, u.c, i == sel);
+        kzDraw(g, KZ_S, 12 + i * 96 + 44, 112, L[i], i == sel ? UI_WHITE : dim565(u.c, 0.8f), KZ_CENTER);
+        snprintf(b, sizeof(b), "%d%%", V[i]);
+        kzDraw(g, KZ_S, 12 + i * 96 + 44, 138, b, dim565(u.c, 0.55f), KZ_CENTER);
+      }
+      kzDraw(g, KZ_S, cx, 184, "Басып тыңдап көріңіз", dim565(u.c, 0.4f), KZ_CENTER);
+      break;
+    }
+    case 3: {
+      kzDraw(g, KZ_M, cx, 18, "Телефон", UI_WHITE, KZ_CENTER);
+      kzDraw(g, KZ_S, cx, 66, "Link бетін телефонда ашыңыз:", dim565(u.c, 0.7f), KZ_CENTER);
+      kzDraw(g, KZ_S, cx, 92, "groowin.github.io/Pip/link", UI_WHITE, KZ_CENTER);
+      bool bo = u.bleConn, to = u.timeOk;
+      g->fillCircle(40, 142, 4, bo ? u.c : UI_ORANGE);
+      kzDraw(g, KZ_S, 56, 133, "Bluetooth", dim565(u.c, 0.8f), KZ_LEFT);
+      kzDraw(g, KZ_S, UI_W - 32, 133, bo ? "қосылды" : "күтуде", bo ? dim565(u.c, 0.6f) : UI_ORANGE, KZ_RIGHT);
+      g->fillCircle(40, 172, 4, to ? u.c : UI_ORANGE);
+      kzDraw(g, KZ_S, 56, 163, "Уақыт", dim565(u.c, 0.8f), KZ_LEFT);
+      kzDraw(g, KZ_S, UI_W - 32, 163, to ? "синхрон" : "жоқ", to ? dim565(u.c, 0.6f) : UI_ORANGE, KZ_RIGHT);
+      if (!(bo && to)) btn = "Өткізу";
+      break;
+    }
+    default:
+      kzDraw(g, KZ_L, cx, 52, "Дайын!", UI_WHITE, KZ_CENTER);
+      kzDraw(g, KZ_S, cx, 118, "Оңға сырғыту: қолданбалар", dim565(u.c, 0.8f), KZ_CENTER);
+      kzDraw(g, KZ_S, cx, 144, "Төмен: жылдам баптаулар", dim565(u.c, 0.8f), KZ_CENTER);
+      kzDraw(g, KZ_S, cx, 170, "Жоғары: бүгін · Солға: баптау", dim565(u.c, 0.8f), KZ_CENTER);
+      btn = "Бастау";
+      break;
+  }
+  uiTile(g, 40, 208, 224, 50, u.c, true);
+  kzDraw(g, KZ_M, cx, 220, btn, u.c, KZ_CENTER);
+}
+
 // ---- Басуды анықтау. Қайтарады: әрекет коды (val - сырғыты мәні) ----
 static inline int uiHit(int page, const UiCtx &u, int x, int y, int *val) {
   *val = 0;
@@ -362,7 +432,7 @@ static inline int uiHit(int page, const UiCtx &u, int x, int y, int *val) {
       if (in(204, 104, 88, 80)) return UA_T_LV;
       break;
     case UI_SETTINGS:
-      for (int i = 0; i < 5; i++) {
+      for (int i = 0; i < 6; i++) {
         int ry = UI_ROW_TOP + i * UI_ROW_H;
         if (!in(0, ry, UI_W, UI_ROW_H)) continue;
         if (i == 0) {
@@ -377,6 +447,17 @@ static inline int uiHit(int page, const UiCtx &u, int x, int y, int *val) {
       break;
     case UI_UPDATE:
       if (in(40, 168, 224, 56)) return UA_UPD;
+      break;
+    case UI_SYSTEM:
+      if (in(0, 32 + 10 * 23 - 2, UI_W, 26)) return UA_RESET;
+      break;
+    case UI_ONB:
+      if (in(40, 208, 224, 50)) return UA_ONB_NEXT;
+      if (u.onbStep == 1) for (int k = 0; k < 6; k++) {
+        int tx = 56 + (k % 3) * 96, ty = 96 + (k / 3) * 64;
+        if ((x - tx) * (x - tx) + (y - ty) * (y - ty) <= 28 * 28) return UA_TH0 + k;
+      }
+      if (u.onbStep == 2) for (int i = 0; i < 3; i++) if (in(12 + i * 96, 90, 88, 80)) return UA_OV0 + i;
       break;
     case UI_PICK_TIMER:
     case UI_PICK_POMO:
