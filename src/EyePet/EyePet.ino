@@ -523,21 +523,6 @@ void drawBrief(uint32_t now) {
   kzDraw(canvas, KZ_S, cx, 226, b, dim565(c, 0.8f), KZ_CENTER);
   if (st > 0) { snprintf(b, sizeof(b), "%d күн қатар", st); kzDraw(canvas, KZ_S, cx, 252, b, dim565(c, 0.55f), KZ_CENTER); }
 }
-// Күн сайын таңертең бір рет: бет көрінгенде есепті шығарады
-void briefCheck(uint32_t now) {
-  if (briefUntil > now || !screenOn || aodOn || gameOn || ringing || uiPage != UI_FACE || p3dOn) return;
-  if (qrUntil > now || statsUntil > now || weatherUntil > now || breatheOn) return;
-  uint32_t today = todayNum();
-  if (!today || today == briefDay) return;
-  time_t n = time(nullptr);
-  struct tm t;
-  localtime_r(&n, &t);
-  if (t.tm_hour < 5 || t.tm_hour >= 12) return;
-  briefDay = today;
-  prefs.putUInt("brief", today);
-  briefUntil = now + 9000;
-  soundPlay(SND_UP);
-}
 // Күй көрсеткіштері: BT/Wi-Fi нүктелері, хабарлама саны, қысқа жазу
 void drawHud(uint32_t now) {
 #if ENABLE_LINK
@@ -1446,6 +1431,21 @@ void setup() {
   soundPlay(SND_BOOT);
 }
 
+// Күн сайын таңертең бір рет: бет көрінгенде есепті шығарады
+void briefCheck(uint32_t now) {
+  if (briefUntil > now || !screenOn || aodOn || gameOn || ringing || uiPage != UI_FACE || p3dOn) return;
+  if (qrUntil > now || statsUntil > now || weatherUntil > now || breatheOn) return;
+  uint32_t today = todayNum();
+  if (!today || today == briefDay) return;
+  time_t n = time(nullptr);
+  struct tm t;
+  localtime_r(&n, &t);
+  if (t.tm_hour < 5 || t.tm_hour >= 12) return;
+  briefDay = today;
+  prefs.putUInt("brief", today);
+  briefUntil = now + 9000;
+  soundPlay(SND_UP);
+}
 void loop() {
   uint32_t now = millis();
 
