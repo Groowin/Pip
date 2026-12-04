@@ -125,6 +125,7 @@ uint32_t pomoEnd = 0, pomoLen = 0; // фаза аяқталатын millis() ж�
 uint32_t focusTotal = 0, focusLast = 0;   // фокус минуттары (Life және Pomodoro қолданады)
 uint32_t gBest = 0;                // ойындағы ең жақсы нәтиже
 uint8_t themeSaved = 0;            // меню арқылы таңдалған түс стилі
+int uiKeyPrev = 0;                // беттер ауысуын анықтау (Nav.ino)
 UiPage uiPage = UI_FACE;           // қазіргі бет (Nav.ino басқарады)
 uint32_t heartUntil = 0, hintUntil = 0;   // құшақ жүрегі, жиек нұсқаулары
 bool wxKnown = false, wxFx = true;
@@ -1406,6 +1407,7 @@ void loop() {
 
   if (now - lastFrame >= FRAME_MS) {
     lastFrame = now;
+    if (!gameOn && uiKey() != uiKeyPrev) uiTransition(now);
     if (gameOn) {
       gameStep(now);
       gameDraw(now);

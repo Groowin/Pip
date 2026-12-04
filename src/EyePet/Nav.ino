@@ -9,6 +9,9 @@ struct Gest {
   uint32_t t0 = 0, seen = 0, poll = 0;
 } gs;
 int launchPage = 0;
+int8_t uiSwVx = 0, uiSwVy = 0;
+uint32_t uiSwAt = 0;
+static uint16_t *trA = nullptr, *trB = nullptr;
 uint32_t uiLastAct = 0;
 uint8_t volBeforeMute = 55;
 
@@ -225,6 +228,9 @@ int backDir(UiPage p) {
 }
 void onSwipe(uint32_t now, int dir) {
   lastAct = now;
+  uiSwVx = dir == DIR_RIGHT ? 1 : (dir == DIR_LEFT ? -1 : 0);   // бет саусақпен бірге жылжиды
+  uiSwVy = dir == DIR_DOWN ? 1 : (dir == DIR_UP ? -1 : 0);
+  uiSwAt = now;
   if (ringing) { stopRing(now); return; }
   if (gameOn) return;
   if (uiPage == UI_FACE) {
@@ -316,4 +322,52 @@ void pip3dExit(uint32_t now) {
   gs.down = true; gs.ignore = true; gs.seen = now;   // саусақ әлі басулы болса, ұзақ басу қайталанбасын
   drawRing(true);
   soundPlay(SND_PIP);
+}
+
+// ---------- беттер арасындағы жұмсақ ауысу (Apple стилі: баяулай тоқтайтын сырғу) ----------
+int uiKey() { return (int)uiPage * 8 + (uiPage == UI_LAUNCH ? launchPage : 0); }
+
+// rect-ті (ox,oy) ығыстырумен фреймбуфердің ішіне көшіру (қиылған)
+void trBlit(uint16_t *dst, const uint16_t *src, int ox, int oy) {
+  int x0 = ox < 0 ? 0 : ox, x1 = ox + CANVAS_W > CANVAS_W ? CANVAS_W : ox + CANVAS_W;
+  if (x1 <= x0) return;
+  for (int y = 0; y < CANVAS_H; y++) {
+    int dy = y + oy;
+    if (dy < 0 || dy >= CANVAS_H) continue;
+    memcpy(dst + dy * CANVAS_W + x0, src + y * CANVAS_W + (x0 - ox), (size_t)(x1 - x0) * 2);
+  }
+}
+
+void uiTransition(uint32_t now) {
+  int key = uiKey(), prev = uiKeyPrev;
+  uiKeyPrev = key;
+  size_t n = (size_t)CANVAS_W * CANVAS_H;
+  if (!trA) trA = (uint16_t *)heap_caps_malloc(n * 2, MALLOC_CAP_SPIRAM);
+  if (!trB) trB = (uint16_t *)heap_caps_malloc(n * 2, MALLOC_CAP_SPIRAM);
+  if (!trA || !trB) return;                       // жад жоқ: ауысусыз
+  uint16_t *fb = (uint16_t *)canvas->getFramebuffer();
+  memcpy(trA, fb, n * 2);
+  const int STEPS = 9;
+  if (uiPage == UI_FACE) {                        // бетке оралу: баяу сөну
+    for (int s = 1; s <= STEPS; s++) {
+      float k = 1.0f - (float)s / STEPS;
+      for (size_t i = 0; i < n; i++) { uint16_t p = trA[i]; fb[i] = p ? dim565(p, k) : 0; }
+      canvas->flush();
+    }
+    return;
+  }
+  uiDraw(now);
+  memcpy(trB, fb, n * 2);
+  int vx = 0, vy = 0;
+  if (now - uiSwAt < 400) { vx = uiSwVx; vy = uiSwVy; }
+  if (!vx && !vy) vx = key > prev ? -1 : 1;       // терең бет оңнан кіреді, артқа - солдан
+  for (int s = 1; s <= STEPS; s++) {
+    float t = (float)s / STEPS, e = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);   // ease-out cubic
+    int ax = (int)(vx * CANVAS_W * e), ay = (int)(vy * CANVAS_H * e);
+    memset(fb, 0, n * 2);
+    trBlit(fb, trA, ax, ay);
+    trBlit(fb, trB, ax - vx * CANVAS_W, ay - vy * CANVAS_H);
+    canvas->flush();
+  }
+  memcpy(fb, trB, n * 2);
 }
