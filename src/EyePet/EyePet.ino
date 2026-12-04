@@ -1451,7 +1451,7 @@ void setup() {
     safeMode = rstWhy >= 2 && bc >= 3;
     if (safeMode) showToast("Қауіпсіз режим", now);
   }
-  if (!prefs.getBool("onb", false)) { uiPage = UI_ONB; onbStep = 0; uiLastAct = now; }
+  if (!prefs.getBool("onb", false)) { uiPage = UI_ONB; onbStep = 0; }
   if (nameW) nameUntil = now + 3500;       // қосылғанда аты-жөнді көрсету
   if (styleSet) applyStyle(); else applyTheme(themeSaved);
   face.accessory = stA;
