@@ -31,6 +31,7 @@ jobs:
             --fqbn esp32:esp32:esp32s3:FlashSize=32M,PartitionScheme=app5M_fat24M_32MB,PSRAM=opi,CDCOnBoot=cdc \
             --libraries ws/examples/arduino/libraries \
             --libraries libs3d \
+            --build-property "compiler.cpp.extra_flags=-DFW_BUILD=${{ github.run_number }}" \
             --output-dir out src/EyePet
       - name: Collect binaries
         run: |
@@ -49,6 +50,7 @@ jobs:
           VER=$(grep -o '#define FW_VERSION  "[^"]*"' src/EyePet/EyePet.ino | cut -d'"' -f2)
           cp bins/*.bin firmware/
           sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"$VER\"/" firmware/manifest.json
+          sed -i "s/\"build\": [0-9]*/\"build\": ${{ github.run_number }}/" firmware/manifest.json
           git config user.name "github-actions"
           git config user.email "actions@users.noreply.github.com"
           git add firmware

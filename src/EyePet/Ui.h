@@ -14,7 +14,7 @@
 #define UI_H 290
 #endif
 
-enum UiPage : uint8_t { UI_FACE, UI_LAUNCH, UI_QUICK, UI_TODAY, UI_SETTINGS, UI_SYSTEM, UI_PICK_TIMER, UI_PICK_POMO };
+enum UiPage : uint8_t { UI_FACE, UI_LAUNCH, UI_QUICK, UI_TODAY, UI_SETTINGS, UI_SYSTEM, UI_PICK_TIMER, UI_PICK_POMO, UI_UPDATE };
 
 // Әрекет кодтары (uiHit қайтарады)
 enum {
@@ -26,11 +26,12 @@ enum {
   UA_TH0 = 60,       // 60..65: түс таңдау
   UA_T_WX = 70, UA_T_LV = 71,
   UA_P0 = 80,        // 80..85: таңдау плиткалары
-  UA_PSTOP = 90
+  UA_PSTOP = 90,
+  UA_UPD = 91
 };
 
-enum { APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SETTINGS, APP_PIP3D, APP_N };
-static const char *const UI_APP_NAME[APP_N] = {"Сағат", "Ауа райы", "Фокус", "Таймер", "Тыныс", "Ойын", "Есеп", "Визитка", "Жүйе", "Баптау", "3D Pip"};
+enum { APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SETTINGS, APP_PIP3D, APP_UPDATE, APP_N };
+static const char *const UI_APP_NAME[APP_N] = {"Сағат", "Ауа райы", "Фокус", "Таймер", "Тыныс", "Ойын", "Есеп", "Визитка", "Жүйе", "Баптау", "3D Pip", "Жаңарту"};
 static const char *const UI_DOW[7] = {"Жексенбі", "Дүйсенбі", "Сейсенбі", "Сәрсенбі", "Бейсенбі", "Жұма", "Сенбі"};
 static const char *const UI_MON[12] = {"қаңтар", "ақпан", "наурыз", "сәуір", "мамыр", "маусым", "шілде", "тамыз", "қыркүйек", "қазан", "қараша", "желтоқсан"};
 static const char *const UI_ACC[7] = {"Жоқ", "Көзілдірік", "Қас", "Қалпақ", "Құлаққап", "Антенна", "Бант"};
@@ -67,6 +68,7 @@ struct UiCtx {
   bool okTouch = true, okImu = true, okPmu = true, okSnd = true;
   uint32_t heapKb = 0, upMin = 0; const char *ver = "";
   bool tmrOn = false, pomoOn = false;
+  uint8_t otaSt = 0, otaPct = 0; int fwBuild = 0, newBuild = 0; const char *otaErr = "";
 };
 
 // ---- геометрия ----
@@ -113,6 +115,7 @@ template <class G> static inline void uiIcon(G *g, int app, int x, int y, int s,
     case APP_CARD: icoQr(g, x, y, s, c); break;
     case APP_SYSTEM: icoGear(g, x, y, s, c); break;
     case APP_PIP3D: icoCube(g, x, y, s, c); break;
+    case APP_UPDATE: icoDownload(g, x, y, s, c); break;
     default: icoSliders(g, x, y, s, c); break;
   }
 }
@@ -295,6 +298,41 @@ template <class G> static inline void uiDrawPicker(G *g, const UiCtx &u, bool po
   }
 }
 
+// ---- Жаңарту беті ----
+template <class G> static inline void uiDrawUpdate(G *g, const UiCtx &u) {
+  uiTitle(g, u, "Жаңарту");
+  int cx = UI_W / 2;
+  char b[40];
+  snprintf(b, sizeof(b), "Нұсқа %s · жинақ %d", u.ver, u.fwBuild);
+  kzDraw(g, KZ_S, cx, 36, b, dim565(u.c, 0.5f), KZ_CENTER);
+  uint16_t col = u.c;
+  const char *head = "", *sub = "", *btn = nullptr;
+  switch (u.otaSt) {
+    case 0: head = "Тексеру"; sub = "Жаңа нұсқа бар ма?"; btn = "Тексеру"; break;
+    case 1: head = "Тексерілуде"; sub = "Wi-Fi арқылы"; break;
+    case 2: head = "Жаңа нұсқа жоқ"; sub = "Ең соңғы прошивка"; btn = "Қайта тексеру"; break;
+    case 3: head = "Жаңа нұсқа бар"; snprintf(b, sizeof(b), "жинақ %d қолжетімді", u.newBuild); sub = b; btn = "Жаңарту"; col = UI_ORANGE; break;
+    case 4: head = "Жүктелуде"; sub = "Өшірмеңіз"; col = UI_ORANGE; break;
+    case 5: head = "Дайын"; sub = "Қайта қосылады..."; break;
+    default: head = "Қате"; sub = u.otaErr; btn = "Қайта тексеру"; col = UI_ORANGE; break;
+  }
+  if (u.otaSt == 4) {
+    strokeNumber(g, cx, 100, u.otaPct, 22, 42, 4, UI_WHITE);
+    g->fillRoundRect(40, 142, 224, 6, 3, dim565(u.c, 0.2f));
+    int bw = 224 * u.otaPct / 100;
+    if (bw > 4) g->fillRoundRect(40, 142, bw, 6, 3, UI_ORANGE);
+    kzDraw(g, KZ_M, cx, 170, head, col, KZ_CENTER);
+    kzDraw(g, KZ_S, cx, 204, sub, dim565(u.c, 0.55f), KZ_CENTER);
+    return;
+  }
+  kzDraw(g, KZ_M, cx, 88, head, UI_WHITE, KZ_CENTER);
+  kzDraw(g, KZ_S, cx, 130, sub, dim565(col, 0.8f), KZ_CENTER);
+  if (btn) {
+    uiTile(g, 40, 168, 224, 56, col, true);
+    kzDraw(g, KZ_M, cx, 182, btn, col, KZ_CENTER);
+  }
+}
+
 // ---- Басуды анықтау. Қайтарады: әрекет коды (val - сырғыты мәні) ----
 static inline int uiHit(int page, const UiCtx &u, int x, int y, int *val) {
   *val = 0;
@@ -336,6 +374,9 @@ static inline int uiHit(int page, const UiCtx &u, int x, int y, int *val) {
         }
         return UA_S0 + i;
       }
+      break;
+    case UI_UPDATE:
+      if (in(40, 168, 224, 56)) return UA_UPD;
       break;
     case UI_PICK_TIMER:
     case UI_PICK_POMO:

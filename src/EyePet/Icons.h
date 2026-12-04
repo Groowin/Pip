@@ -117,3 +117,13 @@ template <class G> static inline void icoCube(G *g, int x, int y, int s, uint16_
   StrokePath b; b.pt(.5f, .52f); b.pt(.5f, .94f);
   glyphPath(g, b, x, y, s, c);
 }
+
+// Жүктеу: төмен жебе науаға
+template <class G> static inline void icoDownload(G *g, int x, int y, int s, uint16_t c) {
+  StrokePath a; a.pt(.5f, .08f); a.pt(.5f, .64f);
+  glyphPath(g, a, x, y, s, c);
+  StrokePath h; h.pt(.25f, .42f); h.pt(.5f, .68f); h.pt(.75f, .42f);
+  glyphPath(g, h, x, y, s, c);
+  StrokePath t; t.pt(.12f, .72f); t.pt(.12f, .92f); t.pt(.88f, .92f); t.pt(.88f, .72f);
+  glyphPath(g, t, x, y, s, c);
+}

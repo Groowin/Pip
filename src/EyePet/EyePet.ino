@@ -53,7 +53,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.2.0-dev"
+#define FW_VERSION  "2.3.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -114,6 +114,7 @@ bool bSeeded = false;
 uint32_t tmrEndAt = 0;             // таймер аяқталатын millis(); 0 = таймер жоқ
 void screenWake(uint32_t now);     // алдын ала жариялау (Life блогы қолданады)
 #include "Pip3D.h"
+#include "Ota.h"
 void showToast(const char *t, uint32_t now);
 uint8_t clockStyle = 0;            // 0 сандар, 1 + күні, 2 + секунд сызығы
 DayLog dayLog;                     // соңғы 7 күндегі фокус минуттары
@@ -343,7 +344,7 @@ void wifiTask(void *arg) {
   vTaskDelete(NULL);
 }
 void wifiSyncStart(uint32_t now) {
-  if (wifiState == 1) return;
+  if (wifiState == 1 || otaBusy) return;
   String s = prefs.getString("wss", ""), p = prefs.getString("wsp", "");
   wifiNextAt = now + 6UL * 3600UL * 1000UL;            // келесі автоматты синхрон: 6 сағаттан кейін
   if (!s.length() || s.length() > 32 || p.length() > 64) { wifiState = 3; return; }
@@ -1465,6 +1466,7 @@ void loop() {
   lifeTick(now);
   brain(now);
   briefCheck(now);
+  otaTick(now);
   if (!screenOn) { delay(20); return; }         // экран сөніп тұр: сызбаймыз, қуат үнемдейміз
   if (aodOn) { aodTick(); delay(40); return; }  // түнгі сағат: минутына бір рет қана сызамыз
   if (!gameOn) drawRing(false);
