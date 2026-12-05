@@ -54,7 +54,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.9.1-dev"
+#define FW_VERSION  "2.10.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -1271,7 +1271,7 @@ void faceReact(uint32_t now, int x, int y) {
   } else {                                         // оң көз: таңғалады
     face.look(1.0f, 0.2f);
     face.setMood(M_SURPRISED, 1300, now);
-    soundPip();
+    soundPlay(SND_MEOW);
   }
   if (now - lastBondTap > 4000) { lastBondTap = now; bondAdd(1, now); }
 }
@@ -1283,7 +1283,7 @@ void onLongPress(uint32_t now) {
   heartUntil = now + 2600;
   face.setMood(M_LOVE, 3000, now);
   joy = min(100.0f, joy + 25.0f);
-  soundPlay(SND_HUG);
+  soundPlay(SND_PURR);
   if (now - lastBondTap > 1500) { lastBondTap = now; bondAdd(2, now); }
 }
 void onTap(uint32_t now) {

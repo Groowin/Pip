@@ -149,3 +149,10 @@ template <class G> static inline void icoCalc(G *g, int x, int y, int s, uint16_
   glyphPath(g, d, x, y, s, c);
   for (int r = 0; r < 2; r++) for (int q = 0; q < 2; q++) g->fillCircle(x + (int)(s * (q ? .66f : .34f)), y + (int)(s * (.56f + r * .22f)), 2, c);
 }
+template <class G> static inline void icoStopwatch(G *g, int x, int y, int s, uint16_t c) {
+  StrokePath o, h, b;
+  o.arc(.5f, .56f, .40f, .40f, 0, 2 * SP_PI, 26);
+  h.pt(.5f, .56f); h.pt(.72f, .38f);
+  b.pt(.40f, .06f); b.pt(.60f, .06f);
+  glyphPath(g, o, x, y, s, c); glyphPath(g, h, x, y, s, c); glyphPath(g, b, x, y, s, c);
+}

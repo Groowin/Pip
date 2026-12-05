@@ -40,6 +40,7 @@ void uiTimeout(uint32_t now) {
 
 void uiFill(UiCtx &u, uint32_t now) {
   u.c = face.colAcc;
+  u.nowMs = now;
   for (int i = 0; i < THEME_N && i < 6; i++) u.theme[i] = rgb565(THEMES[i].ar, THEMES[i].ag, THEMES[i].ab);
   u.nTheme = THEME_N > 6 ? 6 : THEME_N;
   u.themeIdx = themeIdx;
@@ -97,6 +98,7 @@ void uiDraw(uint32_t now) {
     case UI_WIFISETUP: uiDrawWifiSetup(canvas, u); break;
     case UI_SENSOR: uiDrawSensor(canvas, u); break;
     case UI_CALC: uiDrawCalc(canvas, u); break;
+    case UI_SW: uiDrawSw(canvas, u); break;
     default: break;
   }
 }
@@ -154,7 +156,7 @@ void menuTap(uint32_t now, int cx, int cy) {
   uiLastAct = now;
   uiTapX = cx; uiTapY = cy; uiTapAt = now;
   if (a == UA_NONE) return;
-  if (a == UA_BACK) { if (uiPage == UI_ONB) return; if (uiPage == UI_UPDATE && otaState == OTA_DOWN) return; if (uiPage == UI_SYSTEM || uiPage == UI_SENSOR || uiPage == UI_CALC || uiPage == UI_UPDATE || uiPage == UI_WIFISETUP || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) uiPage = UI_LAUNCH; else uiClose(now); soundPlay(SND_TAP); return; }
+  if (a == UA_BACK) { if (uiPage == UI_ONB) return; if (uiPage == UI_UPDATE && otaState == OTA_DOWN) return; if (uiPage == UI_SYSTEM || uiPage == UI_SENSOR || uiPage == UI_CALC || uiPage == UI_SW || uiPage == UI_UPDATE || uiPage == UI_WIFISETUP || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) uiPage = UI_LAUNCH; else uiClose(now); soundPlay(SND_TAP); return; }
   bool st = false;                                   // баптау өзгерді: телефонға хабарлаймыз
   if (a >= UA_APP0 && a < UA_APP0 + APP_N) {
     int app = a - UA_APP0;
@@ -176,11 +178,14 @@ void menuTap(uint32_t now, int cx, int cy) {
       case APP_TORCH: uiClose(now); torchStart(now); break;
       case APP_SENSOR: uiPage = UI_SENSOR; break;
       case APP_CALC: calcClear(); uiPage = UI_CALC; break;
+      case APP_SW: uiPage = UI_SW; break;
       case APP_UPDATE: uiPage = UI_UPDATE; if (otaState != OTA_AVAIL) otaCheck(now); break;
       default: uiPage = UI_SETTINGS; break;
     }
     return;
   }
+  if (a == UA_SW_GO) { swToggle(now); soundPlay(SND_TAP); return; }
+  if (a == UA_SW_RST) { if (!uiSw.run) swReset(); soundPlay(SND_TAP); return; }
   if (a >= UA_CALC0 && a < UA_CALC0 + 19) { calcKey(UI_CALC_KEYS[a - UA_CALC0]); soundPlay(SND_TAP); return; }
   if (a == UA_TSX || a == UA_TSY) {
     if (a == UA_TSX) { tiltXs = -tiltXs; prefs.putUChar("tsx", tiltXs > 0 ? 1 : 0); }
@@ -299,7 +304,7 @@ void onSwipe(uint32_t now, int dir) {
   }
   if (dir == backDir(uiPage)) {
     if (uiPage == UI_UPDATE && otaState == OTA_DOWN) return;
-    if (uiPage == UI_SYSTEM || uiPage == UI_SENSOR || uiPage == UI_CALC || uiPage == UI_UPDATE || uiPage == UI_WIFISETUP || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) { uiPage = UI_LAUNCH; soundPlay(SND_TAP); }
+    if (uiPage == UI_SYSTEM || uiPage == UI_SENSOR || uiPage == UI_CALC || uiPage == UI_SW || uiPage == UI_UPDATE || uiPage == UI_WIFISETUP || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) { uiPage = UI_LAUNCH; soundPlay(SND_TAP); }
     else uiClose(now);
     return;
   }

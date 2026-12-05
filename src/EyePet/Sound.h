@@ -15,7 +15,7 @@
 #define SND_PIN_DI 10
 #define SND_PIN_PA 46
 
-enum { SND_BOOT, SND_PIP, SND_TAP, SND_UP, SND_ALARM, SND_TIMER, SND_WORK, SND_BREAK, SND_NOTIF, SND_FANFARE, SND_HUG, SND_LIFT, SND_SET, SND_SHAKE, SND_SWIPE, SND_N };
+enum { SND_BOOT, SND_PIP, SND_TAP, SND_UP, SND_ALARM, SND_TIMER, SND_WORK, SND_BREAK, SND_NOTIF, SND_FANFARE, SND_HUG, SND_LIFT, SND_SET, SND_SHAKE, SND_SWIPE, SND_PURR, SND_MEOW, SND_N };
 
 struct SNote { float f0, f1; uint16_t ms; uint8_t amp; };   // f0 = 0: үзіліс
 struct SSeq { const SNote *n; uint8_t cnt; bool loop; };
@@ -54,13 +54,14 @@ static const SNote SQ_FANFARE[] = {{N_C5, N_C5, 100, 170}, {N_E5, N_E5, 100, 170
                                    {N_G5, N_G5, 80, 170}, {N_C6, N_C6, 80, 190}, {N_E6, N_E6, 560, 220}};
 
 #define SEQ(a, l) {a, (uint8_t)(sizeof(a) / sizeof(a[0])), l}
+static const SNote SQ_NONE[] = {{0, 0, 1, 0}};
 static const SSeq SND_SEQ[SND_N] = {
   SEQ(SQ_BOOT, false), SEQ(SQ_PIP, false), SEQ(SQ_TAP, false), SEQ(SQ_UP, false), SEQ(SQ_ALARM, true),
-  SEQ(SQ_TIMER, true), SEQ(SQ_WORK, false), SEQ(SQ_BREAK, false), SEQ(SQ_NOTIF, false), SEQ(SQ_FANFARE, false), SEQ(SQ_HUG, false), SEQ(SQ_LIFT, false), SEQ(SQ_SET, false), SEQ(SQ_SHAKE, false), SEQ(SQ_SWIPE, false),
+  SEQ(SQ_TIMER, true), SEQ(SQ_WORK, false), SEQ(SQ_BREAK, false), SEQ(SQ_NOTIF, false), SEQ(SQ_FANFARE, false), SEQ(SQ_HUG, false), SEQ(SQ_LIFT, false), SEQ(SQ_SET, false), SEQ(SQ_SHAKE, false), SEQ(SQ_SWIPE, false), SEQ(SQ_NONE, false), SEQ(SQ_NONE, false),
 };
 
 // Анық «нүкте» дыбыстары: өте жылдам басталу және өшу, тақ гармониктер (шертуге ұқсас)
-static const bool SND_CRISP[SND_N] = {false, false, true, false, false, false, false, false, true, false, false, false, false, false, true};
+static const bool SND_CRISP[SND_N] = {false, false, true, false, false, false, false, false, true, false, false, false, false, false, true, false, false};
 
 struct SndItem { int8_t id; float f0, f1; uint16_t ms; uint8_t amp; };   // id < 0: бір нота
 
@@ -119,6 +120,73 @@ static bool sndPlayNote(float f0, float f1, int ms, int amp, bool crisp = false)
   return true;
 }
 
+
+// ---- Мысық дыбыстары: синтез (сэмпл жоқ) ----
+// Мырлау: ~25 Гц амплитудалық модуляция, кішкентай динамик естуі үшін 110 Гц тірек және гармоникалар
+static bool sndPlayPurr(int ms) {
+  int n = SND_SR * ms / 1000;
+  float v = sndVol / 100.0f;
+  float gain = 0.8f * v * sqrtf(v) * (sndNight ? 0.75f : 1.0f);
+  const int CH = 128;
+  int16_t buf[CH * 2];
+  float ph = 0, mph = 0;
+  uint32_t rng = 12345;
+  int i = 0;
+  while (i < n) {
+    if (sndAbort) return false;
+    int m = n - i < CH ? n - i : CH;
+    for (int k = 0; k < m; k++, i++) {
+      float t = (float)i / n;
+      float f = 108.0f + 14.0f * sinf(6.2831853f * 0.9f * t * ms / 1000.0f);      // жайлап тербелген тон
+      ph += 6.2831853f * f / SND_SR; if (ph > 6.2831853f) ph -= 6.2831853f;
+      mph += 6.2831853f * (24.0f + 3.0f * t) / SND_SR; if (mph > 6.2831853f) mph -= 6.2831853f;
+      float am = 0.5f + 0.5f * sinf(mph);                                          // "р-р-р" соғысы
+      am = am * am;
+      rng = rng * 1664525u + 1013904223u;
+      float noise = ((int32_t)(rng >> 16) - 32768) / 32768.0f;
+      float tone = 0.45f * sinf(ph) + 0.30f * sinf(2 * ph) + 0.22f * sinf(3 * ph) + 0.16f * sinf(5 * ph) + 0.10f * sinf(7 * ph);
+      float att = t < 0.18f ? t / 0.18f : (t > 0.75f ? (1.0f - t) / 0.25f : 1.0f);   // жайлап күшею/өшу
+      float s = att * am * (tone + 0.22f * noise);
+      int16_t o = (int16_t)(s * gain * 22000.0f);
+      buf[k * 2] = o; buf[k * 2 + 1] = o;
+    }
+    sndI2s.write((uint8_t *)buf, (size_t)m * 4);
+  }
+  return true;
+}
+// Мияу: тон жоғары-төмен сырғиды, формант (ауыз резонансы) "ми-а-у" бойынша қозғалады
+static bool sndPlayMeow() {
+  const int ms = 620;
+  int n = SND_SR * ms / 1000;
+  float v = sndVol / 100.0f;
+  float gain = 0.8f * v * sqrtf(v) * (sndNight ? 0.75f : 1.0f);
+  const int CH = 128;
+  int16_t buf[CH * 2];
+  float ph = 0;
+  int i = 0;
+  while (i < n) {
+    if (sndAbort) return false;
+    int m = n - i < CH ? n - i : CH;
+    for (int k = 0; k < m; k++, i++) {
+      float t = (float)i / n;
+      float f0 = 430.0f + 330.0f * sinf(3.1415927f * powf(t, 0.7f)) - 120.0f * t;       // көтеріліп, төмен түседі
+      float fm = 750.0f + 1250.0f * sinf(3.1415927f * t) * (t < 0.55f ? 1.0f : 0.55f);   // формант: и -> а -> у
+      ph += 6.2831853f * f0 / SND_SR; if (ph > 6.2831853f) ph -= 6.2831853f;
+      float s = 0;
+      int hmax = (int)(5200.0f / f0);
+      for (int h = 1; h <= hmax && h <= 14; h++) {
+        float fh = f0 * h, d = (fh - fm) / 520.0f;
+        s += expf(-d * d) / h * sinf(h * ph) + 0.05f / h * sinf(h * ph);
+      }
+      float att = t < 0.08f ? t / 0.08f : (t > 0.7f ? (1.0f - t) / 0.3f : 1.0f);
+      int16_t o = (int16_t)(s * att * gain * 24000.0f);
+      buf[k * 2] = o; buf[k * 2 + 1] = o;
+    }
+    sndI2s.write((uint8_t *)buf, (size_t)m * 4);
+  }
+  return true;
+}
+
 static void sndTask(void *) {
   SndItem it;
   for (;;) {
@@ -129,6 +197,10 @@ static void sndTask(void *) {
     delay(15);
     if (it.id < 0) {
       sndPlayNote(it.f0, it.f1, it.ms, it.amp);
+    } else if (it.id == SND_PURR) {
+      sndPlayPurr(2400);
+    } else if (it.id == SND_MEOW) {
+      sndPlayMeow();
     } else if (it.id < SND_N) {
       const SSeq &sq = SND_SEQ[it.id];
       bool go = true;
