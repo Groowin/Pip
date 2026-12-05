@@ -17,18 +17,14 @@ enum { OTA_IDLE, OTA_CHECK, OTA_UPTODATE, OTA_AVAIL, OTA_DOWN, OTA_DONE, OTA_ERR
 static volatile uint8_t otaState = OTA_IDLE;
 static volatile uint8_t otaPct = 0;
 static volatile int otaNewBuild = 0;
-static char otaErr[24] = "";
+static char otaErr[40] = "";
 static volatile bool otaBusy = false;
 static uint32_t otaRestartAt = 0;
 
 static bool otaWifiUp() {
   String s = prefs.getString("wss", ""), p = prefs.getString("wsp", "");
   if (!s.length()) { strlcpy(otaErr, "Wi-Fi бапталмаған", sizeof(otaErr)); return false; }
-  WiFi.mode(WIFI_STA);
-  WiFi.begin(s.c_str(), p.c_str());
-  uint32_t t0 = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - t0 < 14000) vTaskDelay(200 / portTICK_PERIOD_MS);
-  if (WiFi.status() != WL_CONNECTED) { strlcpy(otaErr, "Wi-Fi қосылмады", sizeof(otaErr)); return false; }
+  if (!wifiJoin(s.c_str(), p.c_str())) { strlcpy(otaErr, wifiWhy[0] ? wifiWhy : "Wi-Fi қосылмады", sizeof(otaErr)); return false; }
   return true;
 }
 static void otaWifiDown() { WiFi.disconnect(true); WiFi.mode(WIFI_OFF); }

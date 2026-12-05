@@ -54,7 +54,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.11.0-dev"
+#define FW_VERSION  "2.12.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -116,6 +116,7 @@ uint32_t tmrEndAt = 0;             // таймер аяқталатын millis()
 void screenWake(uint32_t now);     // алдын ала жариялау (Life блогы қолданады)
 extern bool safeMode;              // қатарынан қате болса ауыр функциялар өшеді
 #include "MechClock.h"
+#include "WifiJoin.h"
 #include "Setup.h"
 #include "Ota.h"
 void showToast(const char *t, uint32_t now);
@@ -357,11 +358,7 @@ struct WifiJob { char ssid[33]; char pass[65]; char tz[40]; };
 void wifiTask(void *arg) {
   WifiJob *j = (WifiJob *)arg;
   uint8_t res = 3;
-  WiFi.mode(WIFI_STA);
-  WiFi.begin(j->ssid, j->pass);
-  uint32_t t0 = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - t0 < 12000) vTaskDelay(200 / portTICK_PERIOD_MS);
-  if (WiFi.status() == WL_CONNECTED) {
+  if (wifiJoin(j->ssid, j->pass)) {
     configTzTime(j->tz, "pool.ntp.org", "time.google.com");
     struct tm t;
     if (getLocalTime(&t, 6000)) res = 2;
@@ -382,7 +379,7 @@ void wifiSyncStart(uint32_t now) {
   strlcpy(j->pass, p.c_str(), sizeof(j->pass));
   strlcpy(j->tz, tzStr, sizeof(j->tz));
   wifiState = 1;
-  if (xTaskCreate(wifiTask, "wifisync", 6144, j, 1, NULL) != pdPASS) { delete j; wifiState = 3; }
+  if (xTaskCreate(wifiTask, "wifisync", 8192, j, 1, NULL) != pdPASS) { delete j; wifiState = 3; }
 }
 void showToast(const char *t, uint32_t now) {
   strlcpy(toastTxt, t, sizeof(toastTxt));
@@ -1238,7 +1235,7 @@ void linkTick(uint32_t now) {
 #endif
   if (wifiState >= 2) {
     if (wifiState == 2) { timeSyncAt = now; reply.println("OK wifisync done"); }
-    else reply.println("ERR wifisync failed");
+    else reply.printf("ERR wifisync failed %s\n", wifiWhy[0] ? wifiWhy : "?");
     wifiState = 0;
   }
   if (wifiEnabled && wifiState == 0 && wifiNextAt && now >= wifiNextAt) wifiSyncStart(now);

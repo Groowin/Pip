@@ -169,6 +169,24 @@
   </section>
 
   <section>
+    <h2>Визитка</h2>
+    <p class="hint">Аты-жөн мен сілтеме (немесе байланыс мәтіні) телефоныңда сақталады, келесі кіргенде қайта теру керек емес.</p>
+    <div class="row"><input id="vName" maxlength="40" placeholder="Аты-жөні" autocomplete="name"></div>
+    <div class="row"><input id="vLink" maxlength="90" placeholder="Сілтеме не мәтін: https://… немесе +7 701 …" autocomplete="off" inputmode="url"></div>
+    <div class="row"><canvas id="vQr" width="164" height="164" style="background:#fff;border-radius:10px;image-rendering:pixelated;display:none"></canvas></div>
+    <p class="hint" id="vInfo"></p>
+    <div class="row">
+      <button id="btnVName" disabled>Атын Pip-ке жіберу</button>
+      <button id="btnVQr" disabled>QR-ды Pip-ке жіберу</button>
+    </div>
+    <div class="row">
+      <button id="btnVAll" disabled>Сақталғанның бәрін жіберу</button>
+      <button id="btnVWipe">Телефоннан өшіру</button>
+    </div>
+    <p class="hint">QR 20 секунд көрінеді: Pip экранының жоғарғы оң жағын бас.</p>
+  </section>
+
+  <section>
     <h2>Экран</h2>
     <div class="row">
       <label for="sOff">Экран өздігінен сөнеді:</label>
@@ -202,6 +220,7 @@
   </section>
 </main>
 
+<script src="../vendor/qrcode/qrcode.js"></script>
 <script>
 "use strict";
 const NUS = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
@@ -225,6 +244,7 @@ function setUi(connected, text) {
   $("st").textContent = text;
   CTRL.forEach((id) => { $(id).disabled = !connected; });
   $("btnConnect").disabled = connected; $("btnAll").disabled = connected;
+  vButtons();
 }
 function send(line) {                       // жолдарды кезекпен жібереді, 120 байттан бөліп
   queue = queue.then(async () => {
@@ -361,8 +381,7 @@ $("btnWifiSave").onclick = async () => {
   const s = $("ssid").value;
   if (!s || new TextEncoder().encode(s).length > 32) { log("Wi-Fi атауы бос немесе 32 байттан ұзын", "err"); return; }
   if (new TextEncoder().encode($("pass").value).length > 64) { log("Құпия сөз 64 байттан ұзын", "err"); return; }
-  await send("wifiset " + hex(s) + " " + hex($("pass").value));
-  $("pass").value = "";
+  await send("wifiset " + hex(s) + " " + ($("pass").value ? hex($("pass").value) : "-"));
 };
 $("btnWifiSync").onclick = () => send("wifisync");
 $("btnWifiForget").onclick = () => send("wififorget");
@@ -387,8 +406,78 @@ $("btnN0").onclick = () => send("notif 0");
 $("btnHello").onclick = () => send("hello");
 $("btnClear").onclick = () => { $("log").textContent = ""; };
 
+// ---------- Визитка: аты-жөн + QR, телефонда сақталады ----------
+const NAME_MAXW = 280, NAME_H = 40, QR_MAXN = 41;
+const store = {
+  get(k) { try { return localStorage.getItem("pip." + k) || ""; } catch (e) { return ""; } },
+  set(k, v) { try { if (v) localStorage.setItem("pip." + k, v); else localStorage.removeItem("pip." + k); } catch (e) {} },
+};
+const toHex = (b) => Array.from(b, (v) => v.toString(16).padStart(2, "0")).join("").toUpperCase();
+function makeBitmap(text) {
+  const fam = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+  const c = document.createElement("canvas"), x = c.getContext("2d", { willReadFrequently: true });
+  let size = 32; x.font = `600 ${size}px ${fam}`; let w = x.measureText(text).width;
+  while (w > NAME_MAXW - 4 && size > 12) { size--; x.font = `600 ${size}px ${fam}`; w = x.measureText(text).width; }
+  const W = Math.min(NAME_MAXW, Math.max(8, Math.ceil(w) + 4));
+  c.width = W; c.height = NAME_H;
+  x.fillStyle = "#000"; x.fillRect(0, 0, W, NAME_H);
+  x.fillStyle = "#fff"; x.font = `600 ${size}px ${fam}`; x.textBaseline = "middle"; x.fillText(text, 2, NAME_H / 2 + 1);
+  const d = x.getImageData(0, 0, W, NAME_H).data, bpr = Math.ceil(W / 8), bytes = new Uint8Array(bpr * NAME_H);
+  for (let y = 0; y < NAME_H; y++) for (let i = 0; i < W; i++) if (d[(y * W + i) * 4] > 128) bytes[y * bpr + (i >> 3)] |= 0x80 >> (i & 7);
+  return { W, H: NAME_H, bytes };
+}
+function makeQr(text) {
+  if (!window.qrcode) return null;
+  qrcode.stringToBytes = qrcode.stringToBytesFuncs["UTF-8"];
+  for (const lvl of ["M", "L"]) {
+    let q; try { q = qrcode(0, lvl); q.addData(text); q.make(); } catch (e) { continue; }
+    const n = q.getModuleCount(); if (n > QR_MAXN) continue;
+    const bytes = new Uint8Array(Math.ceil(n * n / 8));
+    for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) { const i = r * n + k; bytes[i >> 3] |= 0x80 >> (i & 7); }
+    return { n, bytes, q };
+  }
+  return null;
+}
+let vQrInfo = null;
+function vRefresh() {
+  const t = $("vLink").value.trim(), cv = $("vQr");
+  store.set("name", $("vName").value.trim()); store.set("qr", t);
+  vQrInfo = t ? makeQr(t) : null;
+  if (!vQrInfo) { cv.style.display = "none"; $("vInfo").textContent = t ? "Мәтін QR-ға сыймайды: қысқартып көр." : ""; }
+  else {
+    const n = vQrInfo.n, s = Math.floor(164 / (n + 4)), tot = (n + 4) * s, c = cv.getContext("2d");
+    cv.width = cv.height = tot; c.fillStyle = "#fff"; c.fillRect(0, 0, tot, tot); c.fillStyle = "#000";
+    for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (vQrInfo.q.isDark(r, k)) c.fillRect((k + 2) * s, (r + 2) * s, s, s);
+    cv.style.display = "block"; $("vInfo").textContent = "";
+  }
+  vButtons();
+}
+function vButtons() {
+  const on = !!rx;
+  $("btnVName").disabled = !(on && $("vName").value.trim());
+  $("btnVQr").disabled = !(on && vQrInfo);
+  $("btnVAll").disabled = !(on && ($("vName").value.trim() || vQrInfo || $("ssid").value.trim()));
+}
+async function vSendName() { const t = $("vName").value.trim(); if (!t) return; const b = makeBitmap(t); await send(`namebmp ${b.W} ${b.H} ${toHex(b.bytes)}`); }
+async function vSendQr() { if (vQrInfo) await send(`qr ${vQrInfo.n} ${toHex(vQrInfo.bytes)}`); }
+$("vName").oninput = vRefresh; $("vLink").oninput = vRefresh;
+$("btnVName").onclick = vSendName; $("btnVQr").onclick = vSendQr;
+$("btnVAll").onclick = async () => {
+  if ($("ssid").value.trim()) await $("btnWifiSave").onclick();
+  await vSendName(); await vSendQr();
+};
+$("btnVWipe").onclick = () => {
+  if (!confirm("Телефондағы сақталған аты-жөн, сілтеме және Wi-Fi деректері өшіріледі. Pip жадына әсер етпейді.")) return;
+  ["name", "qr", "ssid", "pass"].forEach((k) => store.set(k, ""));
+  $("vName").value = ""; $("vLink").value = ""; $("ssid").value = ""; $("pass").value = ""; vRefresh();
+};
+$("ssid").addEventListener("input", () => { store.set("ssid", $("ssid").value); vButtons(); });
+$("pass").addEventListener("input", () => store.set("pass", $("pass").value));
+
 (function init() {
   try { $("city").value = localStorage.getItem("pip.city") || ""; } catch (e) {}
+  $("vName").value = store.get("name"); $("vLink").value = store.get("qr"); $("ssid").value = store.get("ssid"); $("pass").value = store.get("pass");
+  vRefresh();
   setUi(false, "Қосылмаған");
   const w = $("warn");
   if (!navigator.bluetooth) {
