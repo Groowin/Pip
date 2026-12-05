@@ -33,8 +33,8 @@ enum {
   UA_CALC0 = 100     // 100..118: калькулятор пернелері
 };
 
-enum { APP_PIP3D, APP_TORCH, APP_CALC, APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SENSOR, APP_SETTINGS, APP_WIFI, APP_UPDATE, APP_N };
-static const char *const UI_APP_NAME[APP_N] = {"3D Pip", "Фонарь", "Есептеуіш", "Сағат", "Ауа райы", "Фокус", "Таймер", "Тыныс", "Ойын", "Есеп", "Визитка", "Жүйе", "Сенсор", "Баптау", "Wi-Fi", "Жаңарту"};
+enum { APP_TORCH, APP_CALC, APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SENSOR, APP_SETTINGS, APP_WIFI, APP_UPDATE, APP_N };
+static const char *const UI_APP_NAME[APP_N] = {"Фонарь", "Есептеуіш", "Сағат", "Ауа райы", "Фокус", "Таймер", "Тыныс", "Ойын", "Есеп", "Визитка", "Жүйе", "Сенсор", "Баптау", "Wi-Fi", "Жаңарту"};
 static const char *const UI_DOW[7] = {"Жексенбі", "Дүйсенбі", "Сейсенбі", "Сәрсенбі", "Бейсенбі", "Жұма", "Сенбі"};
 static const char *const UI_MON[12] = {"қаңтар", "ақпан", "наурыз", "сәуір", "мамыр", "маусым", "шілде", "тамыз", "қыркүйек", "қазан", "қараша", "желтоқсан"};
 static const char *const UI_ACC[7] = {"Жоқ", "Көзілдірік", "Қас", "Қалпақ", "Құлаққап", "Антенна", "Бант"};
@@ -120,7 +120,6 @@ template <class G> static inline void uiIcon(G *g, int app, int x, int y, int s,
     case APP_STATS: icoBars(g, x, y, s, c); break;
     case APP_CARD: icoQr(g, x, y, s, c); break;
     case APP_SYSTEM: icoGear(g, x, y, s, c); break;
-    case APP_PIP3D: icoCube(g, x, y, s, c); break;
     case APP_UPDATE: icoDownload(g, x, y, s, c); break;
     case APP_WIFI: icoWifi(g, x, y, s, c); break;
     case APP_SENSOR: icoLevel(g, x, y, s, c); break;
@@ -131,7 +130,7 @@ template <class G> static inline void uiIcon(G *g, int app, int x, int y, int s,
 }
 // iOS стиліндегі түстер: әр қолданбаның өз реңкі (қанықтығы төмен, қымбат көрінеді)
 static const uint16_t UI_APP_COL[APP_N] = {
-  UI_RGB(127, 232, 255), UI_RGB(255, 200, 87), UI_RGB(255, 159, 67), UI_RGB(240, 244, 247), UI_RGB(110, 190, 255),
+  UI_RGB(255, 200, 87), UI_RGB(255, 159, 67), UI_RGB(240, 244, 247), UI_RGB(110, 190, 255),
   UI_RGB(255, 159, 67), UI_RGB(255, 159, 67), UI_RGB(141, 255, 194), UI_RGB(255, 158, 203), UI_RGB(127, 232, 255),
   UI_RGB(240, 244, 247), UI_RGB(170, 178, 190), UI_RGB(195, 166, 255), UI_RGB(170, 178, 190), UI_RGB(110, 190, 255),
   UI_RGB(141, 255, 194)};

@@ -54,7 +54,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.9.0-dev"
+#define FW_VERSION  "2.9.1-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -115,7 +115,6 @@ bool bSeeded = false;
 uint32_t tmrEndAt = 0;             // таймер аяқталатын millis(); 0 = таймер жоқ
 void screenWake(uint32_t now);     // алдын ала жариялау (Life блогы қолданады)
 extern bool safeMode;              // қатарынан қате болса ауыр функциялар өшеді
-#include "Pip3D.h"
 #include "MechClock.h"
 #include "Setup.h"
 #include "Ota.h"
@@ -1523,7 +1522,7 @@ void torchPaint(uint32_t now) {
 
 // Күн сайын таңертең бір рет: бет көрінгенде есепті шығарады
 void briefCheck(uint32_t now) {
-  if (safeMode || briefUntil > now || !screenOn || aodOn || gameOn || ringing || uiPage != UI_FACE || p3dOn) return;
+  if (safeMode || briefUntil > now || !screenOn || aodOn || gameOn || ringing || uiPage != UI_FACE) return;
   if (qrUntil > now || statsUntil > now || weatherUntil > now || breatheOn) return;
   uint32_t today = todayNum();
   if (!today || today == briefDay) return;
@@ -1543,7 +1542,7 @@ void loop() {
   if (!bcCleared && now > 30000) { bcCleared = true; prefs.putUChar("bc", 0); }    // 30 с тұрақты жұмыс істеді
   {                                          // экран сөнгенде процессор баяу: аккумулятор үнемделеді
     static int cpuMhz = 240;
-    int wantMhz = (screenOn || aodOn || otaBusy || wifiState == 1 || wsOn || ringing || p3dOn || phoneLink.connected) ? 240 : (bleEnabled ? 160 : 80);   // BLE жарнамасы үшін 160 МГц
+    int wantMhz = (screenOn || aodOn || otaBusy || wifiState == 1 || wsOn || ringing || phoneLink.connected) ? 240 : (bleEnabled ? 160 : 80);   // BLE жарнамасы үшін 160 МГц
     if (wantMhz != cpuMhz) { setCpuFrequencyMhz(wantMhz); cpuMhz = wantMhz; }
   }
 
@@ -1556,13 +1555,6 @@ void loop() {
     if (now - torchStartAt > 600000UL) torchStop(now);
     if (torchOn) torchPaint(now);
     delay(8);
-    return;
-  }
-
-  if (p3dOn) {                                   // 3D Pip: рендер тікелей экранға, басқа бәрі кідіреді
-    if (!pip3dTick(now)) pip3dExit(now);
-    readSerial(now);
-    linkTick(now);
     return;
   }
 
