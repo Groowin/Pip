@@ -71,6 +71,7 @@ void uiFill(UiCtx &u, uint32_t now) {
   u.heapKb = ESP.getFreeHeap() / 1024;
   u.upMin = now / 60000UL;
   u.ver = FW_VERSION;
+  u.ax = acc.x; u.ay = acc.y; u.az = acc.z; u.tsxp = tiltXs > 0; u.tsyp = tiltYs > 0;
   u.wsSt = wsOn ? wsState : (wsState == 2 ? 3 : 0); u.wifiSt = wifiState; strlcpy(u.wsPin, wsPin, sizeof(u.wsPin));
   u.onbStep = onbStep; u.dnd = dndMode; u.rstWhy = rstWhy; u.safe = safeMode; u.resetArm = now < resetArmUntil;
   u.fwBuild = FW_BUILD; u.newBuild = otaNewBuild; u.otaPct = otaPct; u.otaErr = otaErr;
@@ -94,6 +95,7 @@ void uiDraw(uint32_t now) {
     case UI_UPDATE: uiDrawUpdate(canvas, u); break;
     case UI_ONB: uiDrawOnb(canvas, u); break;
     case UI_WIFISETUP: uiDrawWifiSetup(canvas, u); break;
+    case UI_SENSOR: uiDrawSensor(canvas, u); break;
     default: break;
   }
 }
@@ -150,7 +152,7 @@ void menuTap(uint32_t now, int cx, int cy) {
   int a = uiHit(uiPage, u, cx, cy, &val);
   uiLastAct = now;
   if (a == UA_NONE) return;
-  if (a == UA_BACK) { if (uiPage == UI_ONB) return; if (uiPage == UI_UPDATE && otaState == OTA_DOWN) return; if (uiPage == UI_SYSTEM || uiPage == UI_UPDATE || uiPage == UI_WIFISETUP || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) uiPage = UI_LAUNCH; else uiClose(now); soundPlay(SND_TAP); return; }
+  if (a == UA_BACK) { if (uiPage == UI_ONB) return; if (uiPage == UI_UPDATE && otaState == OTA_DOWN) return; if (uiPage == UI_SYSTEM || uiPage == UI_SENSOR || uiPage == UI_UPDATE || uiPage == UI_WIFISETUP || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) uiPage = UI_LAUNCH; else uiClose(now); soundPlay(SND_TAP); return; }
   bool st = false;                                   // баптау өзгерді: телефонға хабарлаймыз
   if (a >= UA_APP0 && a < UA_APP0 + APP_N) {
     int app = a - UA_APP0;
@@ -170,9 +172,16 @@ void menuTap(uint32_t now, int cx, int cy) {
         if (otaBusy || wifiState == 1) { showToast("Бос емес, күтіңіз", now); break; }
         if (wsStart(now)) uiPage = UI_WIFISETUP; else showToast("Wi-Fi іске қосылмады", now);
         break;
+      case APP_SENSOR: uiPage = UI_SENSOR; break;
       case APP_UPDATE: uiPage = UI_UPDATE; if (otaState != OTA_AVAIL) otaCheck(now); break;
       default: uiPage = UI_SETTINGS; break;
     }
+    return;
+  }
+  if (a == UA_TSX || a == UA_TSY) {
+    if (a == UA_TSX) { tiltXs = -tiltXs; prefs.putUChar("tsx", tiltXs > 0 ? 1 : 0); }
+    else { tiltYs = -tiltYs; prefs.putUChar("tsy", tiltYs > 0 ? 1 : 0); }
+    soundPlay(SND_TAP);
     return;
   }
   if (a == UA_RESET) {
@@ -212,7 +221,7 @@ void menuTap(uint32_t now, int cx, int cy) {
     pickTheme(a - UA_TH0); soundPlay(SND_TAP); st = true;
   } else if (a >= UA_S0 && a < UA_S0 + 6) {
     switch (a - UA_S0) {
-      case 1: clockStyle = (clockStyle + 1) % 3; prefs.putUChar("clk", clockStyle); clockUntil = now + 3500; uiClose(now); break;
+      case 1: clockStyle = (clockStyle + 1) % 4; prefs.putUChar("clk", clockStyle); clockUntil = now + (clockStyle == 3 ? 7000 : 3500); uiClose(now); break;
       case 2: setAccessory(stA + 1); break;
       case 3: cycleScreenOff(); break;
       case 4: cycleAod(); break;
@@ -269,7 +278,7 @@ void onSwipe(uint32_t now, int dir) {
   uiSwVy = dir == DIR_DOWN ? 1 : (dir == DIR_UP ? -1 : 0);
   uiSwAt = now;
   if (ringing) { stopRing(now); return; }
-  if (gameOn) return;
+  if (gameOn) { if (gend - now <= 19200UL) gameEnd(now); return; }   // сырғытып та шығуға болады
   if (uiPage == UI_FACE) {
     if (qrUntil > now || statsUntil > now || weatherUntil > now || breatheOn) { uiCloseOverlays(); return; }
     openByDir(dir, now);
@@ -285,7 +294,7 @@ void onSwipe(uint32_t now, int dir) {
   }
   if (dir == backDir(uiPage)) {
     if (uiPage == UI_UPDATE && otaState == OTA_DOWN) return;
-    if (uiPage == UI_SYSTEM || uiPage == UI_UPDATE || uiPage == UI_WIFISETUP || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) { uiPage = UI_LAUNCH; soundPlay(SND_TAP); }
+    if (uiPage == UI_SYSTEM || uiPage == UI_SENSOR || uiPage == UI_UPDATE || uiPage == UI_WIFISETUP || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) { uiPage = UI_LAUNCH; soundPlay(SND_TAP); }
     else uiClose(now);
     return;
   }

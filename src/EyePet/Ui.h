@@ -14,7 +14,7 @@
 #define UI_H 290
 #endif
 
-enum UiPage : uint8_t { UI_FACE, UI_LAUNCH, UI_QUICK, UI_TODAY, UI_SETTINGS, UI_SYSTEM, UI_PICK_TIMER, UI_PICK_POMO, UI_UPDATE, UI_ONB, UI_WIFISETUP };
+enum UiPage : uint8_t { UI_FACE, UI_LAUNCH, UI_QUICK, UI_TODAY, UI_SETTINGS, UI_SYSTEM, UI_PICK_TIMER, UI_PICK_POMO, UI_UPDATE, UI_ONB, UI_WIFISETUP, UI_SENSOR };
 
 // Әрекет кодтары (uiHit қайтарады)
 enum {
@@ -28,15 +28,16 @@ enum {
   UA_P0 = 80,        // 80..85: таңдау плиткалары
   UA_PSTOP = 90,
   UA_UPD = 91, UA_RESET = 92, UA_ONB_NEXT = 93,
-  UA_OV0 = 94        // 94..96: шебердегі дыбыс деңгейі
+  UA_OV0 = 94,       // 94..96: шебердегі дыбыс деңгейі
+  UA_TSX = 97, UA_TSY = 98
 };
 
-enum { APP_PIP3D, APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SETTINGS, APP_WIFI, APP_UPDATE, APP_N };
-static const char *const UI_APP_NAME[APP_N] = {"3D Pip", "Сағат", "Ауа райы", "Фокус", "Таймер", "Тыныс", "Ойын", "Есеп", "Визитка", "Жүйе", "Баптау", "Wi-Fi", "Жаңарту"};
+enum { APP_PIP3D, APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SENSOR, APP_SETTINGS, APP_WIFI, APP_UPDATE, APP_N };
+static const char *const UI_APP_NAME[APP_N] = {"3D Pip", "Сағат", "Ауа райы", "Фокус", "Таймер", "Тыныс", "Ойын", "Есеп", "Визитка", "Жүйе", "Сенсор", "Баптау", "Wi-Fi", "Жаңарту"};
 static const char *const UI_DOW[7] = {"Жексенбі", "Дүйсенбі", "Сейсенбі", "Сәрсенбі", "Бейсенбі", "Жұма", "Сенбі"};
 static const char *const UI_MON[12] = {"қаңтар", "ақпан", "наурыз", "сәуір", "мамыр", "маусым", "шілде", "тамыз", "қыркүйек", "қазан", "қараша", "желтоқсан"};
 static const char *const UI_ACC[7] = {"Жоқ", "Көзілдірік", "Қас", "Қалпақ", "Құлаққап", "Антенна", "Бант"};
-static const char *const UI_CLK[3] = {"Сандар", "Күнімен", "Секундпен"};
+static const char *const UI_CLK[4] = {"Сандар", "Күнімен", "Секундпен", "Механика"};
 static const char *const UI_AOD[3] = {"Өшірулі", "Әрқашан", "Зарядта"};
 static const uint16_t UI_SOFF_VAL[5] = {15, 30, 60, 120, 0};
 static const char *const UI_SOFF_TXT[5] = {"15 с", "30 с", "1 мин", "2 мин", "Өшпейді"};
@@ -69,6 +70,7 @@ struct UiCtx {
   bool okTouch = true, okImu = true, okPmu = true, okSnd = true;
   uint32_t heapKb = 0, upMin = 0; const char *ver = "";
   bool tmrOn = false, pomoOn = false;
+  float ax = 0, ay = 0, az = 1; bool tsxp = true, tsyp = true;
   uint8_t wsSt = 0, wifiSt = 0; char wsPin[12] = "";
   uint8_t onbStep = 0, dnd = 0, rstWhy = 0; bool safe = false, resetArm = false;
   uint8_t otaSt = 0, otaPct = 0; int fwBuild = 0, newBuild = 0; const char *otaErr = "";
@@ -120,6 +122,7 @@ template <class G> static inline void uiIcon(G *g, int app, int x, int y, int s,
     case APP_PIP3D: icoCube(g, x, y, s, c); break;
     case APP_UPDATE: icoDownload(g, x, y, s, c); break;
     case APP_WIFI: icoWifi(g, x, y, s, c); break;
+    case APP_SENSOR: icoLevel(g, x, y, s, c); break;
     default: icoSliders(g, x, y, s, c); break;
   }
 }
@@ -238,7 +241,7 @@ template <class G> static inline void uiDrawSettings(G *g, const UiCtx &u) {
   uiTitle(g, u, "Баптау");
   static const char *const lab[6] = {"Түс стилі", "Сағат", "Аксессуар", "Экран сөну", "Түнгі сағат", "Мазаламау"};
   static const char *const dndT[3] = {"Авто", "Өшірулі", "Қосулы"};
-  const char *val[6] = {"", UI_CLK[u.clk % 3], UI_ACC[u.acc % 7], UI_SOFF_TXT[uiSoffIdx(u.soff)], UI_AOD[u.aod % 3], dndT[u.dnd % 3]};
+  const char *val[6] = {"", UI_CLK[u.clk % 4], UI_ACC[u.acc % 7], UI_SOFF_TXT[uiSoffIdx(u.soff)], UI_AOD[u.aod % 3], dndT[u.dnd % 3]};
   for (int i = 0; i < 6; i++) {
     int y = UI_ROW_TOP + i * UI_ROW_H;
     if (i) g->drawFastHLine(18, y - 1, UI_W - 36, dim565(u.c, 0.15f));
@@ -343,6 +346,28 @@ template <class G> static inline void uiDrawUpdate(G *g, const UiCtx &u) {
     uiTile(g, 40, 168, 224, 56, col, true);
     kzDraw(g, KZ_M, cx, 182, btn, col, KZ_CENTER);
   }
+}
+
+// ---- Сенсор тексеру: көпіршік еңкейткен жағына қарай жылжиды. Бағыт кері болса, төмендегі түймемен түзетіледі ----
+template <class G> static inline void uiDrawSensor(G *g, const UiCtx &u) {
+  uiTitle(g, u, "Сенсор");
+  int cx = UI_W / 2, cy = 124, R = 78;
+  for (int k = 0; k < 2; k++) for (int i = 0; i < 120; i++) { float a = 6.2831853f * i / 120; g->fillCircle(cx + (int)(cosf(a) * (R - k)), cy + (int)(sinf(a) * (R - k)), 0, dim565(u.c, 0.4f)); }
+  g->drawFastHLine(cx - R, cy, 2 * R, dim565(u.c, 0.15f));
+  g->drawFastVLine(cx, cy - R, 2 * R, dim565(u.c, 0.15f));
+  float bx = u.ax * (u.tsxp ? 1 : -1) * R, by = u.ay * (u.tsyp ? 1 : -1) * R;
+  float bl = sqrtf(bx * bx + by * by), lim = R - 12;
+  if (bl > lim) { bx *= lim / bl; by *= lim / bl; }
+  g->fillCircle(cx + (int)bx, cy + (int)by, 12, u.c);
+  g->fillCircle(cx + (int)bx, cy + (int)by, 6, 0);
+  char b[40];
+  snprintf(b, sizeof(b), "x %.2f   y %.2f   z %.2f", u.ax, u.ay, u.az);
+  kzDraw(g, KZ_S, cx, 184, b, dim565(u.c, 0.7f), KZ_CENTER);
+  kzDraw(g, KZ_S, cx, 204, "Көпіршік еңкейген жаққа барады", dim565(u.c, 0.4f), KZ_CENTER);
+  uiTile(g, 12, 226, 136, 44, u.c, false);
+  kzDraw(g, KZ_S, 80, 238, u.tsxp ? "X бағыты: +" : "X бағыты: -", u.c, KZ_CENTER);
+  uiTile(g, 156, 226, 136, 44, u.c, false);
+  kzDraw(g, KZ_S, 224, 238, u.tsyp ? "Y бағыты: +" : "Y бағыты: -", u.c, KZ_CENTER);
 }
 
 // ---- Wi-Fi баптау беті (Pip өз нүктесін ашады) ----
@@ -475,6 +500,10 @@ static inline int uiHit(int page, const UiCtx &u, int x, int y, int *val) {
       break;
     case UI_SYSTEM:
       if (in(0, 32 + 10 * 23 - 2, UI_W, 26)) return UA_RESET;
+      break;
+    case UI_SENSOR:
+      if (in(12, 226, 136, 44)) return UA_TSX;
+      if (in(156, 226, 136, 44)) return UA_TSY;
       break;
     case UI_ONB:
       if (in(40, 208, 224, 50)) return UA_ONB_NEXT;

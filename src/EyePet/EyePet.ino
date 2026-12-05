@@ -54,7 +54,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.5.0-dev"
+#define FW_VERSION  "2.6.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -116,10 +116,12 @@ uint32_t tmrEndAt = 0;             // таймер аяқталатын millis()
 void screenWake(uint32_t now);     // алдын ала жариялау (Life блогы қолданады)
 extern bool safeMode;              // қатарынан қате болса ауыр функциялар өшеді
 #include "Pip3D.h"
+#include "MechClock.h"
 #include "Setup.h"
 #include "Ota.h"
 void showToast(const char *t, uint32_t now);
-uint8_t clockStyle = 0;            // 0 сандар, 1 + күні, 2 + секунд сызығы
+uint8_t clockStyle = 0;            // 0 сандар, 1 + күні, 2 + секунд сызығы, 3 механикалық
+float tiltXs = 1.0f, tiltYs = 1.0f;   // еңкейту бағыты (Сенсор қолданбасында түзетіледі)
 DayLog dayLog;                     // соңғы 7 күндегі фокус минуттары
 uint32_t briefUntil = 0;           // таңғы есеп картасы көрінетін мерзім
 uint32_t briefDay = 0;             // есеп көрсетілген соңғы күн (NVS-те сақталады)
@@ -179,8 +181,8 @@ void gameEnd(uint32_t now) {
 void gameStep(uint32_t now) {
   float dt = (now - lastGame) / 1000.0f;
   lastGame = now;
-  gpx += (acc.x - gbx) * TILT_X_SIGN * GAME_SPEED * dt;
-  gpy += (acc.y - gby) * TILT_Y_SIGN * GAME_SPEED * dt;
+  gpx += (acc.x - gbx) * tiltXs * GAME_SPEED * dt;
+  gpy += (acc.y - gby) * tiltYs * GAME_SPEED * dt;
   gpx = max(20.0f, min((float)CANVAS_W - 20, gpx));
   gpy = max(20.0f, min((float)CANVAS_H - 20, gpy));
   float ddx = gpx - gsx, ddy = gpy - gsy;
@@ -195,6 +197,7 @@ void gameDraw(uint32_t now) {
   canvas->fillCircle((int)gpx, (int)gpy, 22, face.colAcc);
   canvas->fillCircle((int)gpx, (int)gpy, 15, 0);
   strokeNumber(canvas, CANVAS_W / 2, 36, gscore, 22, 40, 4, face.colAcc);
+  kzDraw(canvas, KZ_S, CANVAS_W / 2, CANVAS_H - 26, "Шығу: экранды бас", dim565(face.colAcc, 0.35f), KZ_CENTER);
   int left = gend > now ? (int)(gend - now) : 0;                 // қалған уақыт: жұқа сызық
   int bw = (int)(180L * left / 20000L);
   canvas->fillRoundRect(CANVAS_W / 2 - 90, 66, 180, 4, 2, dim565(face.colAcc, 0.2f));
@@ -282,6 +285,19 @@ void drawClock() {
     canvas->fillRect(60, 24, CANVAS_W - 120, 34, 0);
     kzDraw(canvas, KZ_M, CANVAS_W / 2, 24, w, face.colAcc, KZ_CENTER);
   }
+}
+
+// Механикалық сағат: секунд тілі үздіксіз жүреді (time() секундына синхрондалады)
+void drawMech(uint32_t now) {
+  static int lastSec = -1;
+  static uint32_t secMs = 0;
+  time_t n = time(nullptr);
+  struct tm t;
+  localtime_r(&n, &t);
+  if (t.tm_sec != lastSec) { lastSec = t.tm_sec; secMs = now; }
+  float frac = (now - secMs) / 1000.0f;
+  if (frac > 1.0f) frac = 1.0f;
+  mechClockDraw(canvas, CANVAS_W / 2, CANVAS_H / 2 + 2, 138, t.tm_hour, t.tm_min, t.tm_sec + frac, t.tm_mday, now, face.colAcc, UI_WHITE, UI_ORANGE);
 }
 
 // ---------- Link: радио (BLE/Wi-Fi), телефоннан уақыт, ауа райы, хабарлама ----------
@@ -839,7 +855,9 @@ void loadSettings() {
   alarmM = prefs.getUChar("alm", 0) % 60;
   stA = prefs.getUChar("sa", 0) % 7;
   focusTotal = prefs.getUInt("ftot", 0);
-  clockStyle = prefs.getUChar("clk", 0) % 3;
+  clockStyle = prefs.getUChar("clk", 0) % 4;
+  tiltXs = prefs.getUChar("tsx", 1) ? 1.0f : -1.0f;
+  tiltYs = prefs.getUChar("tsy", 1) ? 1.0f : -1.0f;
   themeSaved = prefs.getUChar("th", 0) % THEME_N;
   gBest = prefs.getUInt("gbest", 0);
   soundSetVolume(prefs.getUChar("vol", 55));
@@ -1145,7 +1163,7 @@ void handleLine(String line, uint32_t now) {
     reply.printf("OK snd %d\n", id);
   } else if (line.startsWith("set clock ")) {
     int s = line.substring(10).toInt();
-    if (s < 0 || s > 2) { reply.println("ERR clock"); return; }
+    if (s < 0 || s > 3) { reply.println("ERR clock"); return; }
     clockStyle = (uint8_t)s;
     prefs.putUChar("clk", clockStyle);
     clockUntil = now + 4000;
@@ -1302,7 +1320,8 @@ void onTouch(uint32_t now, int x, int y) {
   if (weatherUntil > now) { weatherUntil = 0; return; }
   if (briefUntil > now) { briefUntil = 0; return; }
   if (qrUntil > now) { qrUntil = 0; return; }
-  if (gameOn) { if (y > 380 && x > 311) gameEnd(now); return; }
+  if (clockStyle == 3 && clockUntil > now && !ringing) { clockUntil = 0; return; }
+  if (gameOn) { if (gend - now <= 19200UL) gameEnd(now); return; }       // кез келген жерді бассаң шығады
   if (y < 110) {                                   // жоғарғы бөлік: сол = сағат (қайта бассаңыз ауа райы), оң = визитка/есеп
     soundPlay(SND_TAP);
     if (x < 233) {
@@ -1340,7 +1359,7 @@ void readImu(uint32_t now) {
   if (!still) lastAct = now;                      // қозғалыс = белсенділік (экран сөнбейді)
   face.allowGlance(still && clockUntil < now);
   if (clockUntil > now) face.look(0, 0.8f);
-  else if (!still) face.look(dx * TILT_GAIN * TILT_X_SIGN, dy * TILT_GAIN * TILT_Y_SIGN);
+  else if (!still) face.look(dx * TILT_GAIN * tiltXs, dy * TILT_GAIN * tiltYs);
 
 }
 
@@ -1529,6 +1548,10 @@ void loop() {
       gameDraw(now);
     } else if (uiPage != UI_FACE) {
       uiDraw(now);
+    } else if (clockStyle == 3 && (clockUntil > now || ringing) && qrUntil <= now && !breatheOn && statsUntil <= now && briefUntil <= now && weatherUntil <= now) {
+      canvas->fillScreen(0);
+      drawMech(now);
+      lastAct = now;
     } else if (qrUntil > now) {
       canvas->fillScreen(0);
       drawQr();

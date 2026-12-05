@@ -127,3 +127,10 @@ template <class G> static inline void icoDownload(G *g, int x, int y, int s, uin
   StrokePath t; t.pt(.12f, .72f); t.pt(.12f, .92f); t.pt(.88f, .92f); t.pt(.88f, .72f);
   glyphPath(g, t, x, y, s, c);
 }
+
+// Деңгей өлшегіш: сақина ішінде көпіршік
+template <class G> static inline void icoLevel(G *g, int x, int y, int s, uint16_t c) {
+  StrokePath o; o.arc(.5f, .5f, .46f, .46f, 0, 2 * SP_PI, 28);
+  glyphPath(g, o, x, y, s, c);
+  g->fillCircle(x + s * 6 / 10, y + s * 4 / 10, s / 11 + 1, c);
+}
