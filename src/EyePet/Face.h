@@ -39,6 +39,12 @@ static const FaceParams MOODS[M_COUNT] = {
 // Қосымша бейне: 0 жоқ, 1 жүрек көз, 2 ойлану нүктелері, 3 тер тамшысы
 static const uint8_t MOOD_EM[M_COUNT] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 3};
 
+// RGB565 түсін ақ жаққа f (0..1) араластыру
+static inline uint16_t lite565(uint16_t c, float f) {
+  int r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31;
+  r += (int)((31 - r) * f); g += (int)((63 - g) * f); b += (int)((31 - b) * f);
+  return (uint16_t)((r << 11) | (g << 5) | b);
+}
 static const float SHAPE_W[4] = {1.0f, 1.15f, 1.3f, 0.8f};
 static const float SHAPE_H[4] = {1.0f, 0.88f, 0.78f, 1.14f};
 
@@ -47,6 +53,7 @@ class Face {
   uint16_t colAcc = rgb565(127, 232, 255);    // көздің түсі
   uint16_t colBlush = rgb565(255, 143, 177);  // беттің қызаруы
   bool minimal = false;                       // минимал: қарашықсыз, ауызсыз
+  bool glass = true;                          // шыны көз: жарқыраған жиек, қара шыны, жылжитын жарық нүкте
   bool glow = true;                           // көздің айналасындағы жұмсақ жарық
   uint8_t eyeShape = 0;                       // 0 жай, 1 дөңгелек, 2 кең, 3 биік
   uint8_t accessory = 0;                      // 0 жоқ, 1 көзілдірік, 2 қас, 3 шляпа, 4 құлаққап, 5 антенна, 6 бант
@@ -227,6 +234,7 @@ class Face {
       g->fillCircle(cx - s / 4, cy - s / 8, r, colBlush);
       g->fillCircle(cx + s / 4, cy - s / 8, r, colBlush);
       g->fillTriangle(cx - s * 49 / 100, cy - s / 16, cx + s * 49 / 100, cy - s / 16, cx, cy + s * 62 / 100, colBlush);
+      g->fillEllipse(cx - s * 28 / 100, cy - s * 22 / 100, s * 9 / 100 + 1, s * 6 / 100 + 1, lite565(colBlush, 0.8f));
       return;
     }
     if (cur.dz > 0.5f) {  // айналған көз: спираль
@@ -250,7 +258,21 @@ class Face {
       g->fillRoundRect(cx - w / 2 - 5, cy - h / 2 - 5, w + 10, h + 10, rr + 5, dim565(colAcc, f2));
     }
     g->fillRoundRect(cx - w / 2, cy - h / 2, w, h, rr, colAcc);
-    if (!minimal) {
+    const int RIM = 8;
+    const bool gl = glass && !minimal && h > 2 * RIM + 14 && w > 2 * RIM + 14;
+    if (gl) {                                                    // шыны: жиек + қара ішкі бөлік + төмен жағы жарқырайды
+      int iw = w - 2 * RIM, ih = h - 2 * RIM, ix = cx - w / 2 + RIM, iy = cy - h / 2 + RIM, ir = rr - RIM > 3 ? rr - RIM : 3;
+      g->fillRoundRect(ix, iy, iw, ih, ir, dim565(colAcc, 0.10f));
+      g->fillRoundRect(ix + 3, iy + ih * 42 / 100, iw - 6, ih * 58 / 100 - 3, ir > 4 ? ir - 2 : 3, dim565(colAcc, 0.22f));
+      g->fillRoundRect(ix + 8, iy + ih * 66 / 100, iw - 16, ih * 34 / 100 - 5, ir > 8 ? ir - 6 : 3, dim565(colAcc, 0.40f));
+      int pr = (int)(w * cur.pu * 0.42f); if (pr < 4) pr = 4;
+      uint16_t pc = lite565(colAcc, 0.35f);
+      g->fillCircle(cx + (int)(lx * 14), cy + (int)(ly * 14) + 6, pr + 3, dim565(colAcc, 0.55f));
+      g->fillCircle(cx + (int)(lx * 14), cy + (int)(ly * 14) + 6, pr, pc);
+      uint16_t hl = lite565(colAcc, 0.88f);                      // жарық дақ: көзге бекітілген
+      g->fillEllipse(cx - w * 20 / 100, cy - h * 30 / 100, w * 11 / 100 + 1, h * 7 / 100 + 1, hl);
+      g->fillCircle(cx - w * 20 / 100 + w * 15 / 100 + 3, cy - h * 30 / 100 + 3, 3, hl);
+    } else if (!minimal) {
       int prx = (int)(w * cur.pu * 0.9f), pry = (int)(w * cur.pu * 1.08f);
       g->fillEllipse(cx + (int)(lx * 16), cy + (int)(ly * 16) + 4, prx, pry, 0);
     }
