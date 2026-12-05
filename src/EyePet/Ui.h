@@ -6,6 +6,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include "Icons.h"
+#include "AppIcons.h"
 #include "Life.h"
 #include "Text.h"
 
@@ -136,6 +137,18 @@ static const uint16_t UI_APP_COL[APP_N] = {
   UI_RGB(255, 159, 67), UI_RGB(255, 159, 67), UI_RGB(141, 255, 194), UI_RGB(255, 158, 203), UI_RGB(127, 232, 255),
   UI_RGB(240, 244, 247), UI_RGB(170, 178, 190), UI_RGB(195, 166, 255), UI_RGB(170, 178, 190), UI_RGB(110, 190, 255),
   UI_RGB(141, 255, 194)};
+// Дайын сурет (RGB565) кадр буферіне көшіріледі
+template <class G> static inline void uiBlit(G *g, int x, int y, const uint16_t *src, int w, int h) {
+  uint16_t *fb = g->getFramebuffer(); int W = g->width(), H = g->height();
+  for (int r = 0; r < h; r++) {
+    int yy = y + r; if (yy < 0 || yy >= H) continue;
+    int x0 = x < 0 ? -x : 0, x1 = x + w > W ? W - x : w;
+    if (x1 > x0) memcpy(fb + (size_t)yy * W + x + x0, src + r * w + x0, (size_t)(x1 - x0) * 2);
+  }
+}
+static const uint16_t *const UI_APP_ICON[APP_N] = {
+  APPICON_TORCH, APPICON_CALC, APPICON_SW, APPICON_CLOCK, APPICON_WEATHER, APPICON_FOCUS, APPICON_TIMER, APPICON_BREATHE,
+  APPICON_GAME, APPICON_STATS, APPICON_CARD, APPICON_SYSTEM, APPICON_SENSOR, APPICON_SETTINGS, APPICON_WIFI, APPICON_UPDATE};
 template <class G> static inline void uiDrawLauncher(G *g, const UiCtx &u) {
   uiTitle(g, u, "Қолданбалар");
   int base = u.launchPage * 6;
@@ -144,12 +157,9 @@ template <class G> static inline void uiDrawLauncher(G *g, const UiCtx &u) {
     if (app >= APP_N) break;
     int x, y, w, h; uiGrid(UI_LAUNCH_TOP, UI_LAUNCH_H, i, &x, &y, &w, &h);
     bool on = (app == APP_FOCUS && u.pomoOn) || (app == APP_TIMER && u.tmrOn);
-    uint16_t ac = UI_APP_COL[app];
-    // 60x60 "squircle": жұмсақ реңкті төсем + жұқа жиек, ортасында белгіше
-    const int S = 60, sx = x + (w - S) / 2, sy = y + 6;
-    g->fillRoundRect(sx, sy, S, S, 18, dim565(ac, on ? 0.34f : 0.17f));
-    g->drawRoundRect(sx, sy, S, S, 18, dim565(ac, on ? 0.85f : 0.38f));
-    uiIcon(g, app, sx + 12, sy + 12, 36, ac);
+    const int S = APPICON_S, sx = x + (w - S) / 2, sy = y + 6;
+    uiBlit(g, sx, sy, UI_APP_ICON[app], S, S);
+    if (on) { g->drawRoundRect(sx - 2, sy - 2, S + 4, S + 4, 20, UI_ORANGE); g->drawRoundRect(sx - 3, sy - 3, S + 6, S + 6, 21, dim565(UI_ORANGE, 0.5f)); }
     kzDraw(g, KZ_S, x + w / 2, y + 71, UI_APP_NAME[app], on ? UI_ORANGE : dim565(UI_WHITE, 0.72f), KZ_CENTER);
   }
   const int nPg = (APP_N + 5) / 6;
