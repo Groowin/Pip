@@ -40,7 +40,7 @@
 #define FRAME_MS         40      // ~25 кадр/с (баяу болса 50-ге өсір)
 #define TILT_X_SIGN     1.0f     // көз/ойын бағыты кері болса, -1.0f қой
 #define TILT_Y_SIGN     1.0f
-#define TILT_GAIN       3.0f     // көздің еңкейтуге сезімталдығы
+#define TILT_GAIN       3.5f     // көздің еңкейтуге сезімталдығы
 #define GAME_SPEED    600.0f     // ойындағы сақина жылдамдығы (пиксель/с на 1 g)
 #define JOY_DECAY_S     0.05f    // көңіл-күй секундына қанша азаяды (демо үшін 0.6)
 
@@ -54,7 +54,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.10.0-dev"
+#define FW_VERSION  "2.11.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -1267,7 +1267,7 @@ void faceReact(uint32_t now, int x, int y) {
   } else if (x < 233) {                            // сол көз: көзін қысады
     face.wink(now);
     face.look(-1.0f, 0.2f);
-    soundPip();
+    soundPlay(SND_MRR);
   } else {                                         // оң көз: таңғалады
     face.look(1.0f, 0.2f);
     face.setMood(M_SURPRISED, 1300, now);
@@ -1354,18 +1354,28 @@ void readImu(uint32_t now) {
       soundPlay(SND_SET);
       face.setMood(M_SLEEPY, 0, now);
     } else if (acc.z > -0.4f && faceDown) {
-      faceDown = false; screenWake(now); onPickUp(now); soundPlay(SND_LIFT);
+      faceDown = false; screenWake(now); onPickUp(now); soundPlay(SND_MRR);
     }
   }
   if (!bSeeded) { bx = acc.x; by = acc.y; bSeeded = true; }
-  bx += (acc.x - bx) * 0.01f;
-  by += (acc.y - by) * 0.01f;
+  bx += (acc.x - bx) * 0.003f;                    // баяу базалық: еңкейту бірнеше секунд сақталады
+  by += (acc.y - by) * 0.003f;
   float dx = acc.x - bx, dy = acc.y - by;
   bool still = fabsf(dx) < 0.08f && fabsf(dy) < 0.08f;
   if (!still) lastAct = now;                      // қозғалыс = белсенділік (экран сөнбейді)
   face.allowGlance(still && clockUntil < now);
   if (clockUntil > now) face.look(0, 0.8f);
   else if (!still) face.look(dx * TILT_GAIN * tiltXs, dy * TILT_GAIN * tiltYs);
+  // еңкейту -> эмоция: төмен қараса мұңаяды, оңға-солға қараса қызығады, жоғары қараса таңғалады
+  {
+    static uint32_t dnS = 0, sdS = 0, upS = 0, lastTm = 0;
+    float gx = dx * tiltXs, gy = dy * tiltYs;
+    if (!gameOn && clockUntil < now && !faceDown && face.getMood() == M_NORMAL && now - lastTm > 5000) {
+      if (gy > 0.30f) { if (!dnS) dnS = now; else if (now - dnS > 1200) { face.setMood(M_SAD, 2200, now); lastTm = now; dnS = 0; } } else dnS = 0;
+      if (fabsf(gx) > 0.40f) { if (!sdS) sdS = now; else if (now - sdS > 900) { face.setMood(M_CURIOUS, 1800, now); lastTm = now; sdS = 0; } } else sdS = 0;
+      if (gy < -0.35f) { if (!upS) upS = now; else if (now - upS > 700) { face.setMood(M_SURPRISED, 1400, now); lastTm = now; upS = 0; } } else upS = 0;
+    }
+  }
 
 }
 

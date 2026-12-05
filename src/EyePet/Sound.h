@@ -15,7 +15,7 @@
 #define SND_PIN_DI 10
 #define SND_PIN_PA 46
 
-enum { SND_BOOT, SND_PIP, SND_TAP, SND_UP, SND_ALARM, SND_TIMER, SND_WORK, SND_BREAK, SND_NOTIF, SND_FANFARE, SND_HUG, SND_LIFT, SND_SET, SND_SHAKE, SND_SWIPE, SND_PURR, SND_MEOW, SND_N };
+enum { SND_BOOT, SND_PIP, SND_TAP, SND_UP, SND_ALARM, SND_TIMER, SND_WORK, SND_BREAK, SND_NOTIF, SND_FANFARE, SND_HUG, SND_LIFT, SND_SET, SND_SHAKE, SND_SWIPE, SND_PURR, SND_MEOW, SND_MRR, SND_N };
 
 struct SNote { float f0, f1; uint16_t ms; uint8_t amp; };   // f0 = 0: үзіліс
 struct SSeq { const SNote *n; uint8_t cnt; bool loop; };
@@ -57,11 +57,11 @@ static const SNote SQ_FANFARE[] = {{N_C5, N_C5, 100, 170}, {N_E5, N_E5, 100, 170
 static const SNote SQ_NONE[] = {{0, 0, 1, 0}};
 static const SSeq SND_SEQ[SND_N] = {
   SEQ(SQ_BOOT, false), SEQ(SQ_PIP, false), SEQ(SQ_TAP, false), SEQ(SQ_UP, false), SEQ(SQ_ALARM, true),
-  SEQ(SQ_TIMER, true), SEQ(SQ_WORK, false), SEQ(SQ_BREAK, false), SEQ(SQ_NOTIF, false), SEQ(SQ_FANFARE, false), SEQ(SQ_HUG, false), SEQ(SQ_LIFT, false), SEQ(SQ_SET, false), SEQ(SQ_SHAKE, false), SEQ(SQ_SWIPE, false), SEQ(SQ_NONE, false), SEQ(SQ_NONE, false),
+  SEQ(SQ_TIMER, true), SEQ(SQ_WORK, false), SEQ(SQ_BREAK, false), SEQ(SQ_NOTIF, false), SEQ(SQ_FANFARE, false), SEQ(SQ_HUG, false), SEQ(SQ_LIFT, false), SEQ(SQ_SET, false), SEQ(SQ_SHAKE, false), SEQ(SQ_SWIPE, false), SEQ(SQ_NONE, false), SEQ(SQ_NONE, false), SEQ(SQ_NONE, false),
 };
 
 // Анық «нүкте» дыбыстары: өте жылдам басталу және өшу, тақ гармониктер (шертуге ұқсас)
-static const bool SND_CRISP[SND_N] = {false, false, true, false, false, false, false, false, true, false, false, false, false, false, true, false, false};
+static const bool SND_CRISP[SND_N] = {false, false, true, false, false, false, false, false, true, false, false, false, false, false, true, false, false, false};
 
 struct SndItem { int8_t id; float f0, f1; uint16_t ms; uint8_t amp; };   // id < 0: бір нота
 
@@ -186,6 +186,34 @@ static bool sndPlayMeow() {
   }
   return true;
 }
+// Мрр: қысқа, жоғарылай шыққан мысық "трелі"
+static bool sndPlayMrr() {
+  const int ms = 380;
+  int n = SND_SR * ms / 1000;
+  float v = sndVol / 100.0f;
+  float gain = 0.8f * v * sqrtf(v) * (sndNight ? 0.75f : 1.0f);
+  const int CH = 128;
+  int16_t buf[CH * 2];
+  float ph = 0, mph = 0;
+  int i = 0;
+  while (i < n) {
+    if (sndAbort) return false;
+    int m = n - i < CH ? n - i : CH;
+    for (int k = 0; k < m; k++, i++) {
+      float t = (float)i / n;
+      float f = 300.0f + 170.0f * sinf(1.5707963f * t);
+      ph += 6.2831853f * f / SND_SR; if (ph > 6.2831853f) ph -= 6.2831853f;
+      mph += 6.2831853f * 30.0f / SND_SR; if (mph > 6.2831853f) mph -= 6.2831853f;
+      float am = 0.45f + 0.55f * sinf(mph); am = am < 0 ? 0 : am;
+      float tone = 0.55f * sinf(ph) + 0.30f * sinf(2 * ph) + 0.18f * sinf(3 * ph) + 0.08f * sinf(4 * ph);
+      float att = t < 0.12f ? t / 0.12f : (t > 0.6f ? (1.0f - t) / 0.4f : 1.0f);
+      int16_t o = (int16_t)(tone * am * att * gain * 20000.0f);
+      buf[k * 2] = o; buf[k * 2 + 1] = o;
+    }
+    sndI2s.write((uint8_t *)buf, (size_t)m * 4);
+  }
+  return true;
+}
 
 static void sndTask(void *) {
   SndItem it;
@@ -199,6 +227,8 @@ static void sndTask(void *) {
       sndPlayNote(it.f0, it.f1, it.ms, it.amp);
     } else if (it.id == SND_PURR) {
       sndPlayPurr(2400);
+    } else if (it.id == SND_MRR) {
+      sndPlayMrr();
     } else if (it.id == SND_MEOW) {
       sndPlayMeow();
     } else if (it.id < SND_N) {
