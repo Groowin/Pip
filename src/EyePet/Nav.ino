@@ -151,6 +151,7 @@ void menuTap(uint32_t now, int cx, int cy) {
   int val = 0;
   int a = uiHit(uiPage, u, cx, cy, &val);
   uiLastAct = now;
+  uiTapX = cx; uiTapY = cy; uiTapAt = now;
   if (a == UA_NONE) return;
   if (a == UA_BACK) { if (uiPage == UI_ONB) return; if (uiPage == UI_UPDATE && otaState == OTA_DOWN) return; if (uiPage == UI_SYSTEM || uiPage == UI_SENSOR || uiPage == UI_UPDATE || uiPage == UI_WIFISETUP || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) uiPage = UI_LAUNCH; else uiClose(now); soundPlay(SND_TAP); return; }
   bool st = false;                                   // баптау өзгерді: телефонға хабарлаймыз
@@ -172,6 +173,7 @@ void menuTap(uint32_t now, int cx, int cy) {
         if (otaBusy || wifiState == 1) { showToast("Бос емес, күтіңіз", now); break; }
         if (wsStart(now)) uiPage = UI_WIFISETUP; else showToast("Wi-Fi іске қосылмады", now);
         break;
+      case APP_TORCH: uiClose(now); torchStart(now); break;
       case APP_SENSOR: uiPage = UI_SENSOR; break;
       case APP_UPDATE: uiPage = UI_UPDATE; if (otaState != OTA_AVAIL) otaCheck(now); break;
       default: uiPage = UI_SETTINGS; break;
@@ -277,6 +279,7 @@ void onSwipe(uint32_t now, int dir) {
   uiSwVx = dir == DIR_RIGHT ? 1 : (dir == DIR_LEFT ? -1 : 0);   // бет саусақпен бірге жылжиды
   uiSwVy = dir == DIR_DOWN ? 1 : (dir == DIR_UP ? -1 : 0);
   uiSwAt = now;
+  if (torchOn) { torchStop(now); return; }
   if (ringing) { stopRing(now); return; }
   if (gameOn) { if (gend - now <= 19200UL) gameEnd(now); return; }   // сырғытып та шығуға болады
   if (uiPage == UI_FACE) {
@@ -419,4 +422,21 @@ void uiTransition(uint32_t now) {
     canvas->flush();
   }
   memcpy(fb, trB, n * 2);
+}
+
+// ---------- Фонарь ----------
+void torchStart(uint32_t now) {
+  torchOn = true; torchMode = 0; torchDirty = true; torchStartAt = now;
+  gfx->setBrightness(255);
+  soundPlay(SND_UP);
+}
+void torchStop(uint32_t now) {
+  torchOn = false;
+  gfx->setBrightness(curBright);
+  gfx->fillScreen(RGB565_BLACK);
+  uiPage = UI_FACE;
+  lastAct = now;
+  gs.down = true; gs.ignore = true; gs.seen = now;
+  drawRing(true);
+  soundPlay(SND_TAP);
 }

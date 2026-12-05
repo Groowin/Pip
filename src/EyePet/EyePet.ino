@@ -54,7 +54,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.6.0-dev"
+#define FW_VERSION  "2.7.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -139,6 +139,12 @@ int onbStep = 0;                   // бірінші қосылу шебері
 uint8_t rstWhy = 0;                // 0 қуат, 1 жүйелік, 2 қате, 3 кернеу
 bool safeMode = false;             // қатарынан қате болса: ауыр функциялар өшеді
 uint32_t resetArmUntil = 0;
+bool torchOn = false;              // фонарь
+uint8_t torchMode = 0;             // 0 ақ, 1 жылы, 2 қызыл, 3 SOS
+uint32_t torchStartAt = 0;
+bool torchDirty = false;
+int16_t uiTapX = 0, uiTapY = 0;    // соңғы басу нүктесі (жарқ ету үшін)
+uint32_t uiTapAt = 0;
 int uiKeyPrev = 0;                // беттер ауысуын анықтау (Nav.ino)
 UiPage uiPage = UI_FACE;           // қазіргі бет (Nav.ino басқарады)
 uint32_t heartUntil = 0, hintUntil = 0;   // құшақ жүрегі, жиек нұсқаулары
@@ -1273,6 +1279,7 @@ void faceReact(uint32_t now, int x, int y) {
 }
 // Ұзақ басу: құшақтау
 void onLongPress(uint32_t now) {
+  if (torchOn) { torchStop(now); return; }
   if (ringing || gameOn || breatheOn || uiPage != UI_FACE) return;
   lastAct = now;
   heartUntil = now + 2600;
@@ -1314,6 +1321,7 @@ void onPickUp(uint32_t now) {
 // Экранның қай жеріне басылғанына қарай әрекет
 void onTouch(uint32_t now, int x, int y) {
   lastAct = now;
+  if (torchOn) { torchMode = (torchMode + 1) % 4; torchDirty = true; soundPlay(SND_TAP); return; }
   if (ringing) { stopRing(now); return; }
   if (breatheOn) { breatheOn = false; face.setMood(M_HAPPY, 1500, now); return; }
   if (statsUntil > now) { statsUntil = 0; return; }
@@ -1485,6 +1493,21 @@ void setup() {
   esp_task_wdt_add(NULL);                    // loop қатып қалса, 20 секундтан кейін өзі қайта қосылады
 }
 
+// Фонарь: толық экран жарығы. 0 ақ, 1 жылы, 2 қызыл (түнде көзді алмайды), 3 SOS
+void torchPaint(uint32_t now) {
+  static const char SOS[] = "10101000111011101110111000101010000000";   // бір бірлік 200 мс
+  static int lastKey = -1;
+  bool on = true;
+  if (torchMode == 3) on = SOS[((now - torchStartAt) / 200) % (sizeof(SOS) - 1)] == '1';
+  int key = torchMode * 2 + (on ? 1 : 0);
+  if (!torchDirty && key == lastKey) return;
+  torchDirty = false;
+  lastKey = key;
+  uint16_t col = 0;
+  if (on) col = torchMode == 1 ? gfx->color565(255, 184, 100) : (torchMode == 2 ? gfx->color565(255, 24, 12) : gfx->color565(255, 255, 255));
+  gfx->fillScreen(col);
+}
+
 // Күн сайын таңертең бір рет: бет көрінгенде есепті шығарады
 void briefCheck(uint32_t now) {
   if (safeMode || briefUntil > now || !screenOn || aodOn || gameOn || ringing || uiPage != UI_FACE || p3dOn) return;
@@ -1509,6 +1532,18 @@ void loop() {
     static int cpuMhz = 240;
     int wantMhz = (screenOn || aodOn || otaBusy || wifiState == 1 || wsOn || ringing || p3dOn || phoneLink.connected) ? 240 : (bleEnabled ? 160 : 80);   // BLE жарнамасы үшін 160 МГц
     if (wantMhz != cpuMhz) { setCpuFrequencyMhz(wantMhz); cpuMhz = wantMhz; }
+  }
+
+  if (torchOn) {                                 // фонарь: экран жарық, басу = түс ауыстыру, ұзақ басу/сырғыту = шығу
+    gestUpdate(now);
+    readSerial(now);
+    linkTick(now);
+    readBattery(now);
+    lastAct = now;
+    if (now - torchStartAt > 600000UL) torchStop(now);
+    if (torchOn) torchPaint(now);
+    delay(8);
+    return;
   }
 
   if (p3dOn) {                                   // 3D Pip: рендер тікелей экранға, басқа бәрі кідіреді
@@ -1589,6 +1624,13 @@ void loop() {
         glyphHeart(canvas, CANVAS_W / 2 - hs / 2, 12, hs, face.colAcc);
       }
       if (ringing) drawAlert(now);
+    }
+    if (uiTapAt && now - uiTapAt < 320) {                  // басқанда жарқ ететін жұмсақ толқын
+      float t = (now - uiTapAt) / 320.0f;
+      uint16_t rc = dim565(UI_WHITE, 0.55f * (1.0f - t));
+      int rr = 8 + (int)(t * 34);
+      canvas->drawCircle(uiTapX, uiTapY, rr, rc);
+      canvas->drawCircle(uiTapX, uiTapY, rr + 1, dim565(rc, 0.5f));
     }
     canvas->flush();
     frames++;

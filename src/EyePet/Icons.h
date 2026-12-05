@@ -134,3 +134,15 @@ template <class G> static inline void icoLevel(G *g, int x, int y, int s, uint16
   glyphPath(g, o, x, y, s, c);
   g->fillCircle(x + s * 6 / 10, y + s * 4 / 10, s / 11 + 1, c);
 }
+
+// Фонарь: корпус және жарық сәулелері
+template <class G> static inline void icoTorch(G *g, int x, int y, int s, uint16_t c) {
+  StrokePath b; b.pt(.34f, .46f); b.pt(.66f, .46f); b.pt(.62f, .94f); b.pt(.38f, .94f); b.pt(.34f, .46f);
+  glyphPath(g, b, x, y, s, c);
+  StrokePath h; h.pt(.28f, .46f); h.pt(.28f, .30f); h.pt(.72f, .30f); h.pt(.72f, .46f);
+  glyphPath(g, h, x, y, s, c);
+  StrokePath r1; r1.pt(.5f, .02f); r1.pt(.5f, .16f);
+  StrokePath r2; r2.pt(.14f, .12f); r2.pt(.24f, .22f);
+  StrokePath r3; r3.pt(.86f, .12f); r3.pt(.76f, .22f);
+  glyphPath(g, r1, x, y, s, c); glyphPath(g, r2, x, y, s, c); glyphPath(g, r3, x, y, s, c);
+}
