@@ -116,8 +116,8 @@ uint32_t tmrEndAt = 0;             // таймер аяқталатын millis()
 void screenWake(uint32_t now);     // алдын ала жариялау (Life блогы қолданады)
 extern bool safeMode;              // қатарынан қате болса ауыр функциялар өшеді
 #include "Pip3D.h"
-#include "Ota.h"
 #include "Setup.h"
+#include "Ota.h"
 void showToast(const char *t, uint32_t now);
 uint8_t clockStyle = 0;            // 0 сандар, 1 + күні, 2 + секунд сызығы
 DayLog dayLog;                     // соңғы 7 күндегі фокус минуттары

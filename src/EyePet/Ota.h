@@ -6,6 +6,8 @@
 #include <HTTPClient.h>
 #include <Update.h>
 
+extern volatile uint8_t wifiState;
+
 #ifndef FW_BUILD
 #define FW_BUILD 0               // CI әр жинауда github.run_number береді
 #endif
