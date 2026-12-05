@@ -137,12 +137,15 @@ template <class G> static inline void icoLevel(G *g, int x, int y, int s, uint16
 
 // Фонарь: корпус және жарық сәулелері
 template <class G> static inline void icoTorch(G *g, int x, int y, int s, uint16_t c) {
-  StrokePath b; b.pt(.34f, .46f); b.pt(.66f, .46f); b.pt(.62f, .94f); b.pt(.38f, .94f); b.pt(.34f, .46f);
-  glyphPath(g, b, x, y, s, c);
-  StrokePath h; h.pt(.28f, .46f); h.pt(.28f, .30f); h.pt(.72f, .30f); h.pt(.72f, .46f);
+  StrokePath h; h.pt(.24f, .10f); h.pt(.76f, .10f); h.pt(.64f, .40f); h.pt(.36f, .40f); h.pt(.24f, .10f);
   glyphPath(g, h, x, y, s, c);
-  StrokePath r1; r1.pt(.5f, .02f); r1.pt(.5f, .16f);
-  StrokePath r2; r2.pt(.14f, .12f); r2.pt(.24f, .22f);
-  StrokePath r3; r3.pt(.86f, .12f); r3.pt(.76f, .22f);
-  glyphPath(g, r1, x, y, s, c); glyphPath(g, r2, x, y, s, c); glyphPath(g, r3, x, y, s, c);
+  StrokePath b; b.pt(.36f, .40f); b.pt(.36f, .94f); b.pt(.64f, .94f); b.pt(.64f, .40f);
+  glyphPath(g, b, x, y, s, c);
+}
+template <class G> static inline void icoCalc(G *g, int x, int y, int s, uint16_t c) {
+  StrokePath b; b.pt(.16f, .06f); b.pt(.84f, .06f); b.pt(.84f, .94f); b.pt(.16f, .94f); b.pt(.16f, .06f);
+  glyphPath(g, b, x, y, s, c);
+  StrokePath d; d.pt(.32f, .28f); d.pt(.68f, .28f);
+  glyphPath(g, d, x, y, s, c);
+  for (int r = 0; r < 2; r++) for (int q = 0; q < 2; q++) g->fillCircle(x + (int)(s * (q ? .66f : .34f)), y + (int)(s * (.56f + r * .22f)), 2, c);
 }

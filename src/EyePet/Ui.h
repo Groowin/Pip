@@ -14,7 +14,7 @@
 #define UI_H 290
 #endif
 
-enum UiPage : uint8_t { UI_FACE, UI_LAUNCH, UI_QUICK, UI_TODAY, UI_SETTINGS, UI_SYSTEM, UI_PICK_TIMER, UI_PICK_POMO, UI_UPDATE, UI_ONB, UI_WIFISETUP, UI_SENSOR };
+enum UiPage : uint8_t { UI_FACE, UI_LAUNCH, UI_QUICK, UI_TODAY, UI_SETTINGS, UI_SYSTEM, UI_PICK_TIMER, UI_PICK_POMO, UI_UPDATE, UI_ONB, UI_WIFISETUP, UI_SENSOR, UI_CALC };
 
 // Әрекет кодтары (uiHit қайтарады)
 enum {
@@ -29,11 +29,12 @@ enum {
   UA_PSTOP = 90,
   UA_UPD = 91, UA_RESET = 92, UA_ONB_NEXT = 93,
   UA_OV0 = 94,       // 94..96: шебердегі дыбыс деңгейі
-  UA_TSX = 97, UA_TSY = 98
+  UA_TSX = 97, UA_TSY = 98,
+  UA_CALC0 = 100     // 100..118: калькулятор пернелері
 };
 
-enum { APP_PIP3D, APP_TORCH, APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SENSOR, APP_SETTINGS, APP_WIFI, APP_UPDATE, APP_N };
-static const char *const UI_APP_NAME[APP_N] = {"3D Pip", "Фонарь", "Сағат", "Ауа райы", "Фокус", "Таймер", "Тыныс", "Ойын", "Есеп", "Визитка", "Жүйе", "Сенсор", "Баптау", "Wi-Fi", "Жаңарту"};
+enum { APP_PIP3D, APP_TORCH, APP_CALC, APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SENSOR, APP_SETTINGS, APP_WIFI, APP_UPDATE, APP_N };
+static const char *const UI_APP_NAME[APP_N] = {"3D Pip", "Фонарь", "Есептеуіш", "Сағат", "Ауа райы", "Фокус", "Таймер", "Тыныс", "Ойын", "Есеп", "Визитка", "Жүйе", "Сенсор", "Баптау", "Wi-Fi", "Жаңарту"};
 static const char *const UI_DOW[7] = {"Жексенбі", "Дүйсенбі", "Сейсенбі", "Сәрсенбі", "Бейсенбі", "Жұма", "Сенбі"};
 static const char *const UI_MON[12] = {"қаңтар", "ақпан", "наурыз", "сәуір", "мамыр", "маусым", "шілде", "тамыз", "қыркүйек", "қазан", "қараша", "желтоқсан"};
 static const char *const UI_ACC[7] = {"Жоқ", "Көзілдірік", "Қас", "Қалпақ", "Құлаққап", "Антенна", "Бант"};
@@ -124,9 +125,16 @@ template <class G> static inline void uiIcon(G *g, int app, int x, int y, int s,
     case APP_WIFI: icoWifi(g, x, y, s, c); break;
     case APP_SENSOR: icoLevel(g, x, y, s, c); break;
     case APP_TORCH: icoTorch(g, x, y, s, c); break;
+    case APP_CALC: icoCalc(g, x, y, s, c); break;
     default: icoSliders(g, x, y, s, c); break;
   }
 }
+// iOS стиліндегі түстер: әр қолданбаның өз реңкі (қанықтығы төмен, қымбат көрінеді)
+static const uint16_t UI_APP_COL[APP_N] = {
+  UI_RGB(127, 232, 255), UI_RGB(255, 200, 87), UI_RGB(255, 159, 67), UI_RGB(240, 244, 247), UI_RGB(110, 190, 255),
+  UI_RGB(255, 159, 67), UI_RGB(255, 159, 67), UI_RGB(141, 255, 194), UI_RGB(255, 158, 203), UI_RGB(127, 232, 255),
+  UI_RGB(240, 244, 247), UI_RGB(170, 178, 190), UI_RGB(195, 166, 255), UI_RGB(170, 178, 190), UI_RGB(110, 190, 255),
+  UI_RGB(141, 255, 194)};
 template <class G> static inline void uiDrawLauncher(G *g, const UiCtx &u) {
   uiTitle(g, u, "Қолданбалар");
   int base = u.launchPage * 6;
@@ -135,13 +143,116 @@ template <class G> static inline void uiDrawLauncher(G *g, const UiCtx &u) {
     if (app >= APP_N) break;
     int x, y, w, h; uiGrid(UI_LAUNCH_TOP, UI_LAUNCH_H, i, &x, &y, &w, &h);
     bool on = (app == APP_FOCUS && u.pomoOn) || (app == APP_TIMER && u.tmrOn);
-    uint16_t ac = on ? UI_ORANGE : u.c;
-    uiTile(g, x, y, w, h, ac, on);
-    uiIcon(g, app, x + 26, y + 14, 36, ac);
-    kzDraw(g, KZ_S, x + w / 2, y + 62, UI_APP_NAME[app], on ? UI_ORANGE : dim565(u.c, 0.75f), KZ_CENTER);
+    uint16_t ac = UI_APP_COL[app];
+    // 60x60 "squircle": жұмсақ реңкті төсем + жұқа жиек, ортасында белгіше
+    const int S = 60, sx = x + (w - S) / 2, sy = y + 6;
+    g->fillRoundRect(sx, sy, S, S, 18, dim565(ac, on ? 0.34f : 0.17f));
+    g->drawRoundRect(sx, sy, S, S, 18, dim565(ac, on ? 0.85f : 0.38f));
+    uiIcon(g, app, sx + 12, sy + 12, 36, ac);
+    kzDraw(g, KZ_S, x + w / 2, y + 71, UI_APP_NAME[app], on ? UI_ORANGE : dim565(UI_WHITE, 0.72f), KZ_CENTER);
   }
   const int nPg = (APP_N + 5) / 6;
-  for (int p = 0; p < nPg; p++) g->fillCircle(UI_W / 2 - (nPg - 1) * 8 + p * 16, 268, p == u.launchPage ? 4 : 3, p == u.launchPage ? u.c : dim565(u.c, 0.25f));
+  for (int p = 0; p < nPg; p++) g->fillCircle(UI_W / 2 - (nPg - 1) * 8 + p * 16, 270, p == u.launchPage ? 4 : 3, p == u.launchPage ? u.c : dim565(u.c, 0.25f));
+}
+
+// ---- Калькулятор (iPhone стилі) ----
+struct UiCalcSt { double acc, val; char buf[16]; bool ent; char op; bool err; };
+static UiCalcSt uiCalc = {0, 0, "", false, 0, false};
+static const char UI_CALC_KEYS[19] = {'C', 'n', '%', '/', '7', '8', '9', '*', '4', '5', '6', '-', '1', '2', '3', '+', '0', '.', '='};
+static inline void calcClear() { uiCalc.acc = 0; uiCalc.val = 0; uiCalc.buf[0] = 0; uiCalc.ent = false; uiCalc.op = 0; uiCalc.err = false; }
+static inline double calcCur() { return uiCalc.ent ? atof(uiCalc.buf) : uiCalc.val; }
+static inline double calcApply(double a, char op, double b, bool *err) {
+  switch (op) {
+    case '+': return a + b;
+    case '-': return a - b;
+    case '*': return a * b;
+    case '/': if (b == 0) { *err = true; return 0; } return a / b;
+  }
+  return b;
+}
+static inline void calcKey(char c) {
+  UiCalcSt &k = uiCalc;
+  if (k.err && c != 'C') return;
+  int n = (int)strlen(k.buf);
+  if ((c >= '0' && c <= '9') || c == '.') {
+    if (!k.ent) { k.buf[0] = 0; n = 0; k.ent = true; }
+    if (c == '.') { if (strchr(k.buf, '.')) return; if (n == 0) { strcpy(k.buf, "0."); return; } }
+    else if (n == 1 && k.buf[0] == '0') { k.buf[0] = c; return; }
+    if (n < 9) { k.buf[n] = c; k.buf[n + 1] = 0; }
+    return;
+  }
+  if (c == 'C') { calcClear(); return; }
+  if (c == 'n') { double x = -calcCur(); if (k.ent) { if (k.buf[0] == '-') memmove(k.buf, k.buf + 1, n); else if (n < 9) { memmove(k.buf + 1, k.buf, n + 1); k.buf[0] = '-'; } } else k.val = x; return; }
+  if (c == '%') { double x = calcCur() / 100.0; k.val = x; k.ent = false; return; }
+  if (c == '=') {
+    if (!k.op) return;
+    double x = calcCur(); bool e = false;
+    k.val = calcApply(k.acc, k.op, x, &e); k.err = e; k.op = 0; k.ent = false; return;
+  }
+  // + - * /
+  double x = calcCur();
+  if (k.op && k.ent) { bool e = false; x = calcApply(k.acc, k.op, x, &e); k.err = e; }
+  k.acc = x; k.val = x; k.op = c; k.ent = false;
+}
+static inline void calcText(char *out, int n) {
+  if (uiCalc.err) { snprintf(out, n, "Қате"); return; }
+  if (uiCalc.ent) { snprintf(out, n, "%s", uiCalc.buf[0] ? uiCalc.buf : "0"); return; }
+  double v = uiCalc.val;
+  if (fabs(v) >= 1e9 || (v != 0 && fabs(v) < 1e-6)) snprintf(out, n, "%.3e", v);
+  else {
+    snprintf(out, n, "%.8f", v);
+    int l = (int)strlen(out);
+    while (l > 0 && out[l - 1] == '0') out[--l] = 0;
+    if (l > 0 && out[l - 1] == '.') out[--l] = 0;
+    if (l > 9 && strchr(out, '.')) { char *d = strchr(out, '.'); int keep = 9 - (int)(d - out) - 1; if (keep < 0) keep = 0; snprintf(out, n, "%.*f", keep, v); }
+  }
+  if (!strcmp(out, "-0")) strcpy(out, "0");
+}
+#define UI_CALC_X 11
+#define UI_CALC_Y 72
+#define UI_CALC_W 66
+#define UI_CALC_H 36
+#define UI_CALC_G 6
+static inline void uiCalcRect(int i, int *x, int *y, int *w, int *h) {
+  int row, col, span = 1;
+  if (i < 16) { row = i / 4; col = i % 4; } else { row = 4; col = i == 16 ? 0 : (i == 17 ? 2 : 3); if (i == 16) span = 2; }
+  *x = UI_CALC_X + col * (UI_CALC_W + UI_CALC_G);
+  *y = UI_CALC_Y + row * (UI_CALC_H + UI_CALC_G);
+  *w = UI_CALC_W * span + UI_CALC_G * (span - 1);
+  *h = UI_CALC_H;
+}
+template <class G> static inline void uiCalcBar(G *g, int cx, int cy, int w, int h, uint16_t c) { g->fillRoundRect(cx - w / 2, cy - h / 2, w, h, h / 2, c); }
+template <class G> static inline void uiCalcSym(G *g, char k, int cx, int cy, uint16_t c) {
+  switch (k) {
+    case '+': uiCalcBar(g, cx, cy, 16, 3, c); uiCalcBar(g, cx, cy, 3, 16, c); break;
+    case '-': uiCalcBar(g, cx, cy, 16, 3, c); break;
+    case '*': for (int t = -5; t <= 5; t++) { g->fillCircle(cx + t, cy + t, 1, c); g->fillCircle(cx + t, cy - t, 1, c); } break;
+    case '/': uiCalcBar(g, cx, cy, 16, 3, c); g->fillCircle(cx, cy - 7, 2, c); g->fillCircle(cx, cy + 7, 2, c); break;
+    case '=': uiCalcBar(g, cx, cy - 4, 16, 3, c); uiCalcBar(g, cx, cy + 4, 16, 3, c); break;
+    case 'n': uiCalcBar(g, cx, cy - 5, 11, 2, c); uiCalcBar(g, cx, cy - 5, 2, 11, c); uiCalcBar(g, cx, cy + 7, 11, 2, c); break;
+    case '%': g->fillCircle(cx - 5, cy - 5, 3, c); g->fillCircle(cx + 5, cy + 5, 3, c); for (int t = -6; t <= 6; t++) g->fillCircle(cx + t, cy - t, 1, c); break;
+  }
+}
+template <class G> static inline void uiDrawCalc(G *g, const UiCtx &u) {
+  (void)u;
+  char t[24]; calcText(t, sizeof t);
+  const KzFontT &f = kzWidth(KZ_L, t) <= 276 ? KZ_L : KZ_M;
+  kzDraw(g, f, UI_W - 14, f.n == KZ_L.n && kzWidth(KZ_L, t) <= 276 ? 20 : 28, t, UI_WHITE, KZ_RIGHT);
+  for (int i = 0; i < 19; i++) {
+    int x, y, w, h; uiCalcRect(i, &x, &y, &w, &h);
+    char k = UI_CALC_KEYS[i];
+    bool isOp = k == '+' || k == '-' || k == '*' || k == '/' || k == '=';
+    bool fn = k == 'C' || k == 'n' || k == '%';
+    bool act = isOp && k != '=' && uiCalc.op == k && !uiCalc.ent;
+    uint16_t bg = act ? UI_WHITE : (isOp ? UI_ORANGE : (fn ? dim565(UI_WHITE, 0.30f) : dim565(UI_WHITE, 0.13f)));
+    uint16_t fg = act ? UI_ORANGE : (isOp ? UI_WHITE : UI_WHITE);
+    g->fillRoundRect(x, y, w, h, h / 2, bg);
+    int cx = x + w / 2, cy = y + h / 2;
+    if (k >= '0' && k <= '9') { char d[2] = {k, 0}; if (k == '0') kzDraw(g, KZ_M, x + 24, cy - 14, d, fg, KZ_CENTER); else kzDraw(g, KZ_M, cx, cy - 14, d, fg, KZ_CENTER); }
+    else if (k == '.') g->fillCircle(cx, cy + 6, 3, fg);
+    else if (k == 'C') kzDraw(g, KZ_M, cx, cy - 14, "C", fg, KZ_CENTER);
+    else uiCalcSym(g, k, cx, cy, fg);
+  }
 }
 
 // ---- Жылдам баптаулар ----
@@ -501,6 +612,9 @@ static inline int uiHit(int page, const UiCtx &u, int x, int y, int *val) {
       break;
     case UI_SYSTEM:
       if (in(0, 32 + 10 * 23 - 2, UI_W, 26)) return UA_RESET;
+      break;
+    case UI_CALC:
+      for (int i = 0; i < 19; i++) { int tx, ty, tw, th; uiCalcRect(i, &tx, &ty, &tw, &th); if (in(tx - 2, ty - 2, tw + 4, th + 4)) return UA_CALC0 + i; }
       break;
     case UI_SENSOR:
       if (in(12, 226, 136, 44)) return UA_TSX;
