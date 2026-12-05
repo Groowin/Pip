@@ -14,7 +14,7 @@ static inline uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) {
 }
 // RGB565 түсін f есе күңгірттеу (0..1). AMOLED-та қара = өшіп тұрған пиксель.
 
-enum Mood : uint8_t { M_NORMAL, M_HAPPY, M_SLEEPY, M_SURPRISED, M_SAD, M_DIZZY, M_YAWN, M_COUNT };
+enum Mood : uint8_t { M_NORMAL, M_HAPPY, M_SLEEPY, M_SURPRISED, M_SAD, M_DIZZY, M_YAWN, M_ANGRY, M_CURIOUS, M_LOVE, M_THINK, M_LAUGH, M_SCARED, M_COUNT };
 
 // ew/eh: көз өлшемі, lid: қабақ жабуы, tilt: қабақ еңкіштігі, arc: ^ көз,
 // pu: қарашық өлшемі, sm: күлкі (+) немесе мұң (-), mo: ауыз ашылуы,
@@ -29,7 +29,15 @@ static const FaceParams MOODS[M_COUNT] = {
   {80, 112, .12, .55, 0, .40, -.8,  0,   0,  0},  // SAD
   {80, 112, 0,   0,   0, .30, -.1,  .2,  0,  1},  // DIZZY
   {80,  90, .5,  0,   0, .30,  0,   1,   0,  0},  // YAWN
+  {84, 100, .30, -.50, 0, .30, -.40, 0,  .5, 0},  // ANGRY: қабағы түйілген, мұрны түйілген ренжу
+  {88, 122, 0,   0,   0, .46,  .45, 0,   .25, 0}, // CURIOUS: үлкен қарашық, қызығу
+  {80, 112, 0,   0,   0, .34,  .95, 0,   1,  0},  // LOVE: жүрек көз
+  {70,  86, .18, .12, 0, .30,  0,   0,   0,  0},  // THINK: ойлану
+  {80, 112, 0,   0,   1, .34,  .95, .9,  .9, 0},  // LAUGH: ашық ауызбен күлу
+  {74, 128, 0,   0,   0, .14, -.50, 0,   0,  0},  // SCARED: қорқу
 };
+// Қосымша бейне: 0 жоқ, 1 жүрек көз, 2 ойлану нүктелері, 3 тер тамшысы
+static const uint8_t MOOD_EM[M_COUNT] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 3};
 
 static const float SHAPE_W[4] = {1.0f, 1.15f, 1.3f, 0.8f};
 static const float SHAPE_H[4] = {1.0f, 0.88f, 0.78f, 1.14f};
@@ -50,7 +58,7 @@ class Face {
     nextGlance = now + 2500;
   }
   void setMood(Mood m, uint32_t ms, uint32_t now) {
-    mood = m; tgt = MOODS[m]; until = ms ? now + ms : 0;
+    mood = m; tgt = MOODS[m]; em = MOOD_EM[m]; until = ms ? now + ms : 0;
   }
   Mood getMood() const { return mood; }
   void look(float x, float y) { tlx = clampf(x); tly = clampf(y); }
@@ -109,6 +117,14 @@ class Face {
     } else if (accessory >= 3 && accessory <= 6) {
       drawAccessory(g, (lcx + rcx) / 2, ey);
     }
+    if (em == 2) {                                               // ойлану: үш нүкте біртіндеп шығады
+      int k = (int)(timeS * 2.5f) % 4;
+      for (int i = 0; i < 3; i++) if (i < k) g->fillCircle(rcx + 56 + i * 20, ey - 76 - i * 10, 6 + i * 2, colAcc);
+    } else if (em == 3) {                                        // қорқу: тер тамшысы
+      int tx = rcx + 58, ty = ey - 40 + (int)(3 * sinf(timeS * 9));
+      g->fillCircle(tx, ty + 8, 9, dim565(colAcc, 0.85f));
+      g->fillTriangle(tx - 8, ty + 4, tx + 8, ty + 4, tx, ty - 16, dim565(colAcc, 0.85f));
+    }
     const int mx = 233 + (int)(ox * 0.6f) - cx0, my = 233 + 112 - cy0;
     if (cur.bl > 0.3f && !minimal) {
       uint16_t bc = dim565(colBlush, 0.55f * cur.bl);
@@ -136,6 +152,7 @@ class Face {
  private:
   FaceParams cur, tgt;
   Mood mood = M_NORMAL;
+  uint8_t em = 0;
   uint32_t until = 0, last = 0, nextBlink = 0, nextGlance = 0, blinkT = 0, winkT = 0;
   float lx = 0, ly = 0, tlx = 0, tly = 0, blink = 1, wk = 1, timeS = 0;
   bool glance = true;
@@ -202,6 +219,15 @@ class Face {
       int fr = (fw < fh ? fw : fh) * 46 / 100;
       g->fillRoundRect(cx - fw / 2, cy - fh / 2, fw, fh, fr, dim565(colAcc, 0.7f));
       g->fillRoundRect(cx - fw / 2 + 5, cy - fh / 2 + 5, fw - 10, fh - 10, fr - 4, 0);
+    }
+    if (em == 1) {                                               // жүрек көз: соғып тұрады
+      float beat = 1.0f + 0.08f * sinf(timeS * 8);
+      int s = (int)(w * 0.62f * beat);
+      int r = s * 30 / 100;
+      g->fillCircle(cx - s / 4, cy - s / 8, r, colBlush);
+      g->fillCircle(cx + s / 4, cy - s / 8, r, colBlush);
+      g->fillTriangle(cx - s * 49 / 100, cy - s / 16, cx + s * 49 / 100, cy - s / 16, cx, cy + s * 62 / 100, colBlush);
+      return;
     }
     if (cur.dz > 0.5f) {  // айналған көз: спираль
       for (float th = 0; th < 11.0f; th += 0.12f) {

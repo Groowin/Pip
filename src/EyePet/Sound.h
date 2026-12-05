@@ -15,7 +15,7 @@
 #define SND_PIN_DI 10
 #define SND_PIN_PA 46
 
-enum { SND_BOOT, SND_PIP, SND_TAP, SND_UP, SND_ALARM, SND_TIMER, SND_WORK, SND_BREAK, SND_NOTIF, SND_FANFARE, SND_HUG, SND_LIFT, SND_SET, SND_SHAKE, SND_N };
+enum { SND_BOOT, SND_PIP, SND_TAP, SND_UP, SND_ALARM, SND_TIMER, SND_WORK, SND_BREAK, SND_NOTIF, SND_FANFARE, SND_HUG, SND_LIFT, SND_SET, SND_SHAKE, SND_SWIPE, SND_N };
 
 struct SNote { float f0, f1; uint16_t ms; uint8_t amp; };   // f0 = 0: үзіліс
 struct SSeq { const SNote *n; uint8_t cnt; bool loop; };
@@ -36,14 +36,15 @@ static const float SND_PENTA[10] = {N_C5, N_D5, N_E5, N_G5, N_A5, N_C6, N_D6, N_
 
 static const SNote SQ_BOOT[] = {{N_C5, N_C5, 110, 150}, {N_E5, N_E5, 110, 150}, {N_G5, N_G5, 110, 160}, {N_C6, N_C6, 520, 190}};
 static const SNote SQ_PIP[] = {{N_E6, N_A6, 90, 150}};
-static const SNote SQ_TAP[] = {{N_C6, N_C6, 45, 90}};
+static const SNote SQ_TAP[] = {{N_C6, N_C6, 28, 120}};                 // нүкте: қысқа, анық шерту
 static const SNote SQ_UP[] = {{N_G5, N_G5, 90, 170}, {N_C6, N_C6, 90, 180}, {N_E6, N_E6, 90, 190}, {N_G6, N_G6, 480, 210}};
 static const SNote SQ_ALARM[] = {{N_A5, N_A5, 140, 230}, {0, 0, 90, 0}, {N_A5, N_A5, 140, 230}, {0, 0, 90, 0},
                                  {N_A5, N_A5, 140, 230}, {0, 0, 90, 0}, {N_E6, N_E6, 420, 250}, {0, 0, 1000, 0}};
 static const SNote SQ_TIMER[] = {{N_C6, N_C6, 170, 220}, {N_G5, N_G5, 170, 200}, {N_C6, N_C6, 170, 220}, {N_G5, N_G5, 330, 200}, {0, 0, 1100, 0}};
 static const SNote SQ_WORK[] = {{N_E5, N_E5, 120, 170}, {N_A5, N_A5, 120, 180}, {N_C6, N_C6, 420, 200}};
 static const SNote SQ_BREAK[] = {{N_C6, N_C6, 120, 170}, {N_A5, N_A5, 120, 170}, {N_E5, N_E5, 420, 160}};
-static const SNote SQ_NOTIF[] = {{N_E6, N_E6, 90, 170}, {0, 0, 40, 0}, {N_C6, N_C6, 260, 170}};
+static const SNote SQ_NOTIF[] = {{N_E6, N_E6, 26, 150}, {0, 0, 55, 0}, {N_E6, N_E6, 26, 150}, {0, 0, 55, 0}, {N_A6, N_A6, 60, 170}};   // нүкте-нүкте-сызық
+static const SNote SQ_SWIPE[] = {{N_G5, N_G5, 16, 90}, {0, 0, 30, 0}, {N_C6, N_C6, 16, 80}};
 static const SNote SQ_HUG[] = {{N_E5, N_E5, 150, 110}, {N_G5, N_G5, 150, 120}, {N_A5, N_A5, 560, 130}};
 // Қозғалысқа сай дыбыстар: көтергенде жоғары қарай, қойғанда төмен қарай, шайқағанда сылдыр
 static const SNote SQ_LIFT[] = {{N_C5, N_G5, 70, 100}, {N_G5, N_C6, 110, 130}};
@@ -55,8 +56,11 @@ static const SNote SQ_FANFARE[] = {{N_C5, N_C5, 100, 170}, {N_E5, N_E5, 100, 170
 #define SEQ(a, l) {a, (uint8_t)(sizeof(a) / sizeof(a[0])), l}
 static const SSeq SND_SEQ[SND_N] = {
   SEQ(SQ_BOOT, false), SEQ(SQ_PIP, false), SEQ(SQ_TAP, false), SEQ(SQ_UP, false), SEQ(SQ_ALARM, true),
-  SEQ(SQ_TIMER, true), SEQ(SQ_WORK, false), SEQ(SQ_BREAK, false), SEQ(SQ_NOTIF, false), SEQ(SQ_FANFARE, false), SEQ(SQ_HUG, false), SEQ(SQ_LIFT, false), SEQ(SQ_SET, false), SEQ(SQ_SHAKE, false),
+  SEQ(SQ_TIMER, true), SEQ(SQ_WORK, false), SEQ(SQ_BREAK, false), SEQ(SQ_NOTIF, false), SEQ(SQ_FANFARE, false), SEQ(SQ_HUG, false), SEQ(SQ_LIFT, false), SEQ(SQ_SET, false), SEQ(SQ_SHAKE, false), SEQ(SQ_SWIPE, false),
 };
+
+// Анық «нүкте» дыбыстары: өте жылдам басталу және өшу, тақ гармониктер (шертуге ұқсас)
+static const bool SND_CRISP[SND_N] = {false, false, true, false, false, false, false, false, true, false, false, false, false, false, true};
 
 struct SndItem { int8_t id; float f0, f1; uint16_t ms; uint8_t amp; };   // id < 0: бір нота
 
@@ -80,7 +84,7 @@ static esp_err_t sndCodecInit() {
 }
 
 // Бір нотаны синтездеп, I2S-ке жазады. false қайтарса: тоқтатылды.
-static bool sndPlayNote(float f0, float f1, int ms, int amp) {
+static bool sndPlayNote(float f0, float f1, int ms, int amp, bool crisp = false) {
   int n = SND_SR * ms / 1000;
   float v = sndVol / 100.0f;
   float gain = 0.85f * v * sqrtf(v) * (amp / 255.0f) * (sndNight ? 0.75f : 1.0f);
@@ -98,11 +102,13 @@ static bool sndPlayNote(float f0, float f1, int ms, int amp) {
         float f = f0 + (f1 - f0) * t;
         ph += 6.2831853f * f / SND_SR;
         if (ph > 6.2831853f) ph -= 6.2831853f;
-        float att = i < 96 ? i / 96.0f : 1.0f;                 // 6 мс жұмсақ басталу
+        int an = crisp ? 12 : 96;
+        float att = i < an ? (float)i / an : 1.0f;             // жұмсақ басталу (нүктеде 0,75 мс)
         int tail = n - i;
         float rel = tail < 160 ? tail / 160.0f : 1.0f;         // 10 мс соңы: шертпесіз
-        float env = att * rel * expf(-2.6f * t);               // қоңырау тәрізді өшу
-        s = env * (0.78f * sinf(ph) + 0.18f * sinf(2 * ph) + 0.04f * sinf(3 * ph));
+        float env = att * rel * expf((crisp ? -7.0f : -2.6f) * t);   // қоңырау тәрізді өшу
+        s = crisp ? env * (0.62f * sinf(ph) + 0.26f * sinf(3 * ph) + 0.12f * sinf(5 * ph))
+                  : env * (0.78f * sinf(ph) + 0.18f * sinf(2 * ph) + 0.04f * sinf(3 * ph));
       }
       int16_t o = (int16_t)(s * gain * 32000.0f);
       buf[k * 2] = o;
@@ -127,7 +133,7 @@ static void sndTask(void *) {
       const SSeq &sq = SND_SEQ[it.id];
       bool go = true;
       while (go) {
-        for (int k = 0; k < sq.cnt && go; k++) go = sndPlayNote(sq.n[k].f0, sq.n[k].f1, sq.n[k].ms, sq.n[k].amp);
+        for (int k = 0; k < sq.cnt && go; k++) go = sndPlayNote(sq.n[k].f0, sq.n[k].f1, sq.n[k].ms, sq.n[k].amp, SND_CRISP[it.id]);
         if (!sq.loop) break;
       }
     }

@@ -54,7 +54,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.7.0-dev"
+#define FW_VERSION  "2.8.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -1256,15 +1256,14 @@ void faceReact(uint32_t now, int x, int y) {
   tapStreakAt = now;
   if (++tapStreak >= 5) {                          // тым көп басты
     tapStreak = 0;
-    face.setMood(M_DIZZY, 2400, now);
+    if (joy < 40) { face.setMood(M_ANGRY, 2600, now); soundNote(260, 180, 260, 170); showToast("Тоқтаңызшы!", now); }
+    else { face.setMood(M_DIZZY, 2400, now); soundNote(330, 200, 240, 170); showToast("Ой! Бәрі жақсы ма?", now); }
     joy = max(0.0f, joy - 10.0f);
-    soundNote(330, 200, 240, 170);
-    showToast("Ой! Бәрі жақсы ма?", now);
     return;
   }
   joy = min(100.0f, joy + 8.0f);
   if (y >= 270) {                                  // ауыз/иек: күлкі
-    face.setMood(M_HAPPY, 2400, now);
+    face.setMood(M_LAUGH, 2000, now);
     soundPip(); soundPip();
   } else if (x < 233) {                            // сол көз: көзін қысады
     face.wink(now);
@@ -1283,7 +1282,7 @@ void onLongPress(uint32_t now) {
   if (ringing || gameOn || breatheOn || uiPage != UI_FACE) return;
   lastAct = now;
   heartUntil = now + 2600;
-  face.setMood(M_HAPPY, 3200, now);
+  face.setMood(M_LOVE, 3000, now);
   joy = min(100.0f, joy + 25.0f);
   soundPlay(SND_HUG);
   if (now - lastBondTap > 1500) { lastBondTap = now; bondAdd(2, now); }
@@ -1298,7 +1297,7 @@ void onTap(uint32_t now) {
 void onShake(uint32_t now) {
   lastAct = now;
   soundPlay(SND_SHAKE);
-  face.setMood(M_DIZZY, 2600, now);
+  face.setMood(rand() % 3 ? M_DIZZY : M_SCARED, 2600, now);
 }
 // Платаны экранымен төмен қойғаннан кейін көтергенде: фокус уақытын есептейміз
 void onPickUp(uint32_t now) {
@@ -1405,6 +1404,20 @@ void brain(uint32_t now) {
   }
   if (m == M_NORMAL && now - lastAct > 15000) face.setMood(M_SLEEPY, 0, now);
 
+  {                                                      // ойлану: Wi-Fi/жаңарту жұмыс істеп жатқанда; қызығу: телефон қосылғанда, хабарлама келгенде
+    static bool autoThink = false, pc = false;
+    static uint8_t pn = 0;
+    bool busy = wifiState == 1 || otaBusy;
+    if (face.getMood() == M_NORMAL && busy) { face.setMood(M_THINK, 0, now); autoThink = true; }
+    if (autoThink && !busy) { autoThink = false; face.setMood(M_NORMAL, 0, now); }
+#if ENABLE_LINK
+    bool c = phoneLink.connected;
+    if (c && !pc && face.getMood() == M_NORMAL) face.setMood(M_CURIOUS, 2200, now);
+    pc = c;
+#endif
+    if (notifN > pn && face.getMood() == M_NORMAL) face.setMood(M_CURIOUS, 2500, now);
+    pn = notifN;
+  }
   uint8_t want = (face.getMood() == M_SLEEPY) ? BRIGHT_SLEEP : BRIGHT_NORMAL;
   soundSetNight(isNight());
   if (isNight()) want = want / 2 < 8 ? 8 : want / 2;      // түнде жұмсақ

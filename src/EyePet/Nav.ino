@@ -393,6 +393,7 @@ void uiTransition(uint32_t now) {
   int key = uiKey(), prev = uiKeyPrev;
   uiKeyPrev = key;
   if (safeMode) return;                           // қауіпсіз режим: ауысусыз
+  soundPlay(SND_SWIPE);
   size_t n = (size_t)CANVAS_W * CANVAS_H;
   if (!trA) trA = (uint16_t *)heap_caps_malloc(n * 2, MALLOC_CAP_SPIRAM);
   if (!trB) trB = (uint16_t *)heap_caps_malloc(n * 2, MALLOC_CAP_SPIRAM);
