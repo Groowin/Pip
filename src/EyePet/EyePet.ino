@@ -55,7 +55,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.17.0-dev"
+#define FW_VERSION  "2.18.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -120,6 +120,7 @@ void screenWake(uint32_t now);     // алдын ала жариялау (Life �
 extern bool safeMode;              // қатарынан қате болса ауыр функциялар өшеді
 #include "MechClock.h"
 #include "WifiJoin.h"
+#include "ClockFaces.h"
 #include "Setup.h"
 #include "Ota.h"
 void showToast(const char *t, uint32_t now);
@@ -890,7 +891,7 @@ void loadSettings() {
   alarmM = prefs.getUChar("alm", 0) % 60;
   stA = prefs.getUChar("sa", 0) % 7;
   focusTotal = prefs.getUInt("ftot", 0);
-  clockStyle = prefs.getUChar("clk", 0) % 4;
+  clockStyle = prefs.getUChar("clk", 0) % 8;
   tiltXs = prefs.getUChar("tsx", 1) ? 1.0f : -1.0f;
   tiltYs = prefs.getUChar("tsy", 1) ? 1.0f : -1.0f;
   themeSaved = prefs.getUChar("th", 0) % THEME_N;
@@ -1204,7 +1205,7 @@ void handleLine(String line, uint32_t now) {
     reply.printf("OK set nightcolor %d\n", (int)nightColorOn);
   } else if (line.startsWith("set clock ")) {
     int s = line.substring(10).toInt();
-    if (s < 0 || s > 3) { reply.println("ERR clock"); return; }
+    if (s < 0 || s > 7) { reply.println("ERR clock"); return; }
     clockStyle = (uint8_t)s;
     prefs.putUChar("clk", clockStyle);
     clockUntil = now + 4000;
@@ -1362,7 +1363,7 @@ void onTouch(uint32_t now, int x, int y) {
   if (weatherUntil > now) { weatherUntil = 0; return; }
   if (briefUntil > now) { briefUntil = 0; return; }
   if (qrUntil > now) { qrUntil = 0; return; }
-  if (clockStyle == 3 && clockUntil > now && !ringing) { clockUntil = 0; return; }
+  if (clockStyle >= 3 && clockUntil > now && !ringing) { clockUntil = 0; return; }
   if (gameOn) { if (gend - now <= 19200UL) gameEnd(now); return; }       // кез келген жерді бассаң шығады
   if (y < 110) {                                   // жоғарғы бөлік: сол = сағат (қайта бассаңыз ауа райы), оң = визитка/есеп
     soundPlay(SND_TAP);
@@ -1476,6 +1477,25 @@ void brain(uint32_t now) {
 }
 
 // ---------- іске қосу ----------
+
+// Толық экранды сағат беттері (3 механика, 4 деректер, 5 көз, 6 доға, 7 нүкте)
+void drawFullClock(uint32_t now) {
+  if (clockStyle == 3) { drawMech(now); return; }
+  static int lastSec = -1;
+  static uint32_t secMs = 0;
+  time_t n = time(nullptr);
+  struct tm t;
+  localtime_r(&n, &t);
+  if (t.tm_sec != lastSec) { lastSec = t.tm_sec; secMs = now; }
+  float frac = (now - secMs) / 1000.0f; if (frac > 1.0f) frac = 1.0f;
+  uint32_t today = todayNum();
+  ClockData d = {t.tm_hour, t.tm_min, t.tm_sec, frac, batPct, charging, stepsToday, 6000, today ? (int)dayGet(dayLog, today, 0) : 0, 60};
+  int cx = CANVAS_W / 2, cy = CANVAS_H / 2 + 2;
+  if (clockStyle == 4) clockData(canvas, cx, cy, d, face.colAcc, UI_WHITE, UI_ORANGE);
+  else if (clockStyle == 5) clockEyes(canvas, cx, cy, d, face.colAcc, UI_WHITE, UI_ORANGE);
+  else if (clockStyle == 6) clockArcs(canvas, cx, cy, d, face.colAcc, UI_WHITE, UI_ORANGE);
+  else clockDots(canvas, cx, cy, d, face.colAcc, UI_WHITE, UI_ORANGE);
+}
 
 // ---------- аппараттық сағат (RTC): уақыт UTC күйінде сақталады ----------
 static int64_t daysFromCivil(int y, int m, int d) {
@@ -1668,9 +1688,9 @@ void loop() {
       gameDraw(now);
     } else if (uiPage != UI_FACE) {
       uiDraw(now);
-    } else if (clockStyle == 3 && (clockUntil > now || ringing) && qrUntil <= now && !breatheOn && statsUntil <= now && briefUntil <= now && weatherUntil <= now) {
+    } else if (clockStyle >= 3 && (clockUntil > now || ringing) && qrUntil <= now && !breatheOn && statsUntil <= now && briefUntil <= now && weatherUntil <= now) {
       canvas->fillScreen(0);
-      drawMech(now);
+      drawFullClock(now);
       lastAct = now;
     } else if (qrUntil > now) {
       canvas->fillScreen(0);

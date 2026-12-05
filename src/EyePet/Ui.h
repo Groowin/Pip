@@ -41,7 +41,7 @@ static const char *const UI_APP_NAME[APP_N] = {"Фонарь", "Есептеуі
 static const char *const UI_DOW[7] = {"Жексенбі", "Дүйсенбі", "Сейсенбі", "Сәрсенбі", "Бейсенбі", "Жұма", "Сенбі"};
 static const char *const UI_MON[12] = {"қаңтар", "ақпан", "наурыз", "сәуір", "мамыр", "маусым", "шілде", "тамыз", "қыркүйек", "қазан", "қараша", "желтоқсан"};
 static const char *const UI_ACC[7] = {"Жоқ", "Көзілдірік", "Қас", "Қалпақ", "Құлаққап", "Антенна", "Бант"};
-static const char *const UI_CLK[4] = {"Сандар", "Күнімен", "Секундпен", "Механика"};
+static const char *const UI_CLK[8] = {"Сандар", "Күнімен", "Секундпен", "Механика", "Деректер", "Көз", "Доға", "Нүкте"};
 static const char *const UI_AOD[3] = {"Өшірулі", "Әрқашан", "Зарядта"};
 static const uint16_t UI_SOFF_VAL[5] = {15, 30, 60, 120, 0};
 static const char *const UI_SOFF_TXT[5] = {"15 с", "30 с", "1 мин", "2 мин", "Өшпейді"};
@@ -416,7 +416,7 @@ template <class G> static inline void uiDrawSettings(G *g, const UiCtx &u) {
   uiTitle(g, u, "Баптау");
   static const char *const lab[6] = {"Түс стилі", "Сағат", "Аксессуар", "Экран сөну", "Түнгі сағат", "Мазаламау"};
   static const char *const dndT[3] = {"Авто", "Өшірулі", "Қосулы"};
-  const char *val[6] = {"", UI_CLK[u.clk % 4], UI_ACC[u.acc % 7], UI_SOFF_TXT[uiSoffIdx(u.soff)], UI_AOD[u.aod % 3], dndT[u.dnd % 3]};
+  const char *val[6] = {"", UI_CLK[u.clk % 8], UI_ACC[u.acc % 7], UI_SOFF_TXT[uiSoffIdx(u.soff)], UI_AOD[u.aod % 3], dndT[u.dnd % 3]};
   for (int i = 0; i < 6; i++) {
     int y = UI_ROW_TOP + i * UI_ROW_H;
     if (i) g->drawFastHLine(18, y - 1, UI_W - 36, dim565(u.c, 0.15f));
