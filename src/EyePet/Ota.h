@@ -86,7 +86,7 @@ static void otaInstallTask(void *) {
 }
 
 static void otaCheck(uint32_t now) {
-  if (otaBusy || otaState == OTA_DOWN) return;
+  if (otaBusy || otaState == OTA_DOWN || wsOn || wifiState == 1) return;
   otaBusy = true; otaState = OTA_CHECK; otaErr[0] = 0;
   if (xTaskCreate(otaCheckTask, "otachk", 10240, NULL, 1, NULL) != pdPASS) { otaBusy = false; otaState = OTA_ERR; strlcpy(otaErr, "Жад жетпейді", sizeof(otaErr)); }
 }

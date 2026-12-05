@@ -54,7 +54,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.4.0-dev"
+#define FW_VERSION  "2.5.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -117,6 +117,7 @@ void screenWake(uint32_t now);     // алдын ала жариялау (Life �
 extern bool safeMode;              // қатарынан қате болса ауыр функциялар өшеді
 #include "Pip3D.h"
 #include "Ota.h"
+#include "Setup.h"
 void showToast(const char *t, uint32_t now);
 uint8_t clockStyle = 0;            // 0 сандар, 1 + күні, 2 + секунд сызығы
 DayLog dayLog;                     // соңғы 7 күндегі фокус минуттары
@@ -351,7 +352,7 @@ void wifiTask(void *arg) {
   vTaskDelete(NULL);
 }
 void wifiSyncStart(uint32_t now) {
-  if (wifiState == 1 || otaBusy) return;
+  if (wifiState == 1 || otaBusy || wsOn) return;
   String s = prefs.getString("wss", ""), p = prefs.getString("wsp", "");
   wifiNextAt = now + 6UL * 3600UL * 1000UL;            // келесі автоматты синхрон: 6 сағаттан кейін
   if (!s.length() || s.length() > 32 || p.length() > 64) { wifiState = 3; return; }
@@ -1271,6 +1272,7 @@ void onTap(uint32_t now) {
 }
 void onShake(uint32_t now) {
   lastAct = now;
+  soundPlay(SND_SHAKE);
   face.setMood(M_DIZZY, 2600, now);
 }
 // Платаны экранымен төмен қойғаннан кейін көтергенде: фокус уақытын есептейміз
@@ -1324,9 +1326,10 @@ void readImu(uint32_t now) {
   if (!gameOn) {
     if (acc.z < -0.7f && !faceDown) {
       faceDown = true; faceDownAt = now; focusing = true; focusStart = now; lastAct = now;
+      soundPlay(SND_SET);
       face.setMood(M_SLEEPY, 0, now);
     } else if (acc.z > -0.4f && faceDown) {
-      faceDown = false; screenWake(now); onPickUp(now);
+      faceDown = false; screenWake(now); onPickUp(now); soundPlay(SND_LIFT);
     }
   }
   if (!bSeeded) { bx = acc.x; by = acc.y; bSeeded = true; }
@@ -1485,7 +1488,7 @@ void loop() {
   if (!bcCleared && now > 30000) { bcCleared = true; prefs.putUChar("bc", 0); }    // 30 с тұрақты жұмыс істеді
   {                                          // экран сөнгенде процессор баяу: аккумулятор үнемделеді
     static int cpuMhz = 240;
-    int wantMhz = (screenOn || aodOn || otaBusy || wifiState == 1 || ringing || p3dOn) ? 240 : 80;
+    int wantMhz = (screenOn || aodOn || otaBusy || wifiState == 1 || wsOn || ringing || p3dOn || phoneLink.connected) ? 240 : (bleEnabled ? 160 : 80);   // BLE жарнамасы үшін 160 МГц
     if (wantMhz != cpuMhz) { setCpuFrequencyMhz(wantMhz); cpuMhz = wantMhz; }
   }
 
@@ -1506,6 +1509,14 @@ void loop() {
   brain(now);
   briefCheck(now);
   otaTick(now);
+  wsTick(now);
+  if (wsOn && uiPage != UI_WIFISETUP && wsState != 2) wsStop();      // бетті тастаса, баптау нүктесі жабылады
+#if ENABLE_LINK
+  {                                                                  // Bluetooth жарнамасы өшіп қалмасын
+    static uint32_t advChk = 0;
+    if (bleEnabled && !phoneLink.connected && !wsOn && !otaBusy && now - advChk > 20000) { advChk = now; BLEDevice::startAdvertising(); }
+  }
+#endif
   if (!screenOn) { delay(20); return; }         // экран сөніп тұр: сызбаймыз, қуат үнемдейміз
   if (aodOn) { aodTick(); delay(40); return; }  // түнгі сағат: минутына бір рет қана сызамыз
   if (!gameOn) drawRing(false);

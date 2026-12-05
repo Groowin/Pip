@@ -33,6 +33,7 @@ void uiClose(uint32_t now) {
 }
 void uiTimeout(uint32_t now) {
   if (uiPage == UI_ONB) { uiLastAct = now; return; }
+  if (uiPage == UI_WIFISETUP && (wsOn || wifiState == 1)) { uiLastAct = now; return; }
   if (uiPage == UI_UPDATE && otaState == OTA_DOWN) { uiLastAct = now; return; }
   if (uiPage != UI_FACE && now - uiLastAct > 25000UL) uiClose(now);
 }
@@ -70,6 +71,7 @@ void uiFill(UiCtx &u, uint32_t now) {
   u.heapKb = ESP.getFreeHeap() / 1024;
   u.upMin = now / 60000UL;
   u.ver = FW_VERSION;
+  u.wsSt = wsOn ? wsState : (wsState == 2 ? 3 : 0); u.wifiSt = wifiState; strlcpy(u.wsPin, wsPin, sizeof(u.wsPin));
   u.onbStep = onbStep; u.dnd = dndMode; u.rstWhy = rstWhy; u.safe = safeMode; u.resetArm = now < resetArmUntil;
   u.fwBuild = FW_BUILD; u.newBuild = otaNewBuild; u.otaPct = otaPct; u.otaErr = otaErr;
   u.otaSt = otaState == OTA_IDLE ? 0 : (otaState == OTA_CHECK ? 1 : (otaState == OTA_UPTODATE ? 2 : (otaState == OTA_AVAIL ? 3 : (otaState == OTA_DOWN ? 4 : (otaState == OTA_DONE ? 5 : 6)))));
@@ -91,6 +93,7 @@ void uiDraw(uint32_t now) {
     case UI_PICK_POMO: uiDrawPicker(canvas, u, true); break;
     case UI_UPDATE: uiDrawUpdate(canvas, u); break;
     case UI_ONB: uiDrawOnb(canvas, u); break;
+    case UI_WIFISETUP: uiDrawWifiSetup(canvas, u); break;
     default: break;
   }
 }
@@ -147,7 +150,7 @@ void menuTap(uint32_t now, int cx, int cy) {
   int a = uiHit(uiPage, u, cx, cy, &val);
   uiLastAct = now;
   if (a == UA_NONE) return;
-  if (a == UA_BACK) { if (uiPage == UI_ONB) return; if (uiPage == UI_UPDATE && otaState == OTA_DOWN) return; if (uiPage == UI_SYSTEM || uiPage == UI_UPDATE || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) uiPage = UI_LAUNCH; else uiClose(now); soundPlay(SND_TAP); return; }
+  if (a == UA_BACK) { if (uiPage == UI_ONB) return; if (uiPage == UI_UPDATE && otaState == OTA_DOWN) return; if (uiPage == UI_SYSTEM || uiPage == UI_UPDATE || uiPage == UI_WIFISETUP || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) uiPage = UI_LAUNCH; else uiClose(now); soundPlay(SND_TAP); return; }
   bool st = false;                                   // баптау өзгерді: телефонға хабарлаймыз
   if (a >= UA_APP0 && a < UA_APP0 + APP_N) {
     int app = a - UA_APP0;
@@ -162,8 +165,12 @@ void menuTap(uint32_t now, int cx, int cy) {
       case APP_STATS: uiClose(now); statsUntil = now + 12000; break;
       case APP_CARD: uiClose(now); if (nameW) nameUntil = now + 5000; else if (qrN) qrUntil = now + 20000; else showToast("Визитка жоқ (Studio)", now); break;
       case APP_SYSTEM: uiPage = UI_SYSTEM; break;
+      case APP_PIP3D: uiClose(now); if (!pip3dStart(now)) showToast(p3dErr, now); break;
+      case APP_WIFI:
+        if (otaBusy || wifiState == 1) { showToast("Бос емес, күтіңіз", now); break; }
+        if (wsStart(now)) uiPage = UI_WIFISETUP; else showToast("Wi-Fi іске қосылмады", now);
+        break;
       case APP_UPDATE: uiPage = UI_UPDATE; if (otaState != OTA_AVAIL) otaCheck(now); break;
-      case APP_PIP3D: uiClose(now); if (!pip3dStart(now)) showToast("3D іске қосылмады", now); break;
       default: uiPage = UI_SETTINGS; break;
     }
     return;
@@ -278,7 +285,7 @@ void onSwipe(uint32_t now, int dir) {
   }
   if (dir == backDir(uiPage)) {
     if (uiPage == UI_UPDATE && otaState == OTA_DOWN) return;
-    if (uiPage == UI_SYSTEM || uiPage == UI_UPDATE || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) { uiPage = UI_LAUNCH; soundPlay(SND_TAP); }
+    if (uiPage == UI_SYSTEM || uiPage == UI_UPDATE || uiPage == UI_WIFISETUP || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) { uiPage = UI_LAUNCH; soundPlay(SND_TAP); }
     else uiClose(now);
     return;
   }

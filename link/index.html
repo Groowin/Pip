@@ -50,6 +50,7 @@
     <div class="status"><span class="dot" id="dot"></span><span id="st">Қосылмаған</span></div>
     <div class="row">
       <button class="primary" id="btnConnect">Pip-ке қосылу</button>
+      <button id="btnAll" title="Тізімде Pip көрінбесе">Барлық құрылғыны көрсету</button>
       <button id="btnDisc" disabled>Ажырату</button>
     </div>
     <p class="hint">Pip экранының жоғарғы сол жағын бассаң, Bluetooth қосылады/өшеді. Сол жақтағы нүкте жанып тұрса, Bluetooth қосулы.</p>
@@ -223,7 +224,7 @@ function setUi(connected, text) {
   $("dot").classList.toggle("on", connected);
   $("st").textContent = text;
   CTRL.forEach((id) => { $(id).disabled = !connected; });
-  $("btnConnect").disabled = connected;
+  $("btnConnect").disabled = connected; $("btnAll").disabled = connected;
 }
 function send(line) {                       // жолдарды кезекпен жібереді, 120 байттан бөліп
   queue = queue.then(async () => {
@@ -288,10 +289,10 @@ function onDisc() {
   setUi(false, "Қосылмаған");
   log("Байланыс үзілді", "err");
 }
-async function connect() {
+async function connect(all) {
   try {
-    log("Pip іздеу…");
-    dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [NUS] }] });
+    log(all === true ? "Барлық құрылғы іздеу…" : "Pip іздеу…");
+    dev = await navigator.bluetooth.requestDevice(all === true ? { acceptAllDevices: true, optionalServices: [NUS] } : { filters: [{ services: [NUS] }] });
     dev.addEventListener("gattserverdisconnected", onDisc);
     const srv = await dev.gatt.connect();
     const svc = await srv.getPrimaryService(NUS);
@@ -307,7 +308,7 @@ async function connect() {
     await send("life");
     if ($("city").value.trim()) await syncWeather();
   } catch (e) {
-    log("Қосылу болмады: " + e.message, "err");
+    log("Қосылу болмады: " + e.message + (e.name === "NotFoundError" ? ". Pip-те Bluetooth қосулы ма (Жылдам баптаулар)? Телефонда Bluetooth және орналасу қосулы ма? Болмаса «Барлық құрылғыны көрсету» басып көр." : ""), "err");
     setUi(false, "Қосылмаған");
   }
 }
@@ -345,7 +346,8 @@ function hex(s) {
   return Array.from(new TextEncoder().encode(s)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-$("btnConnect").onclick = connect;
+$("btnConnect").onclick = () => connect();
+$("btnAll").onclick = () => connect(true);
 $("btnDisc").onclick = () => { if (dev && dev.gatt.connected) dev.gatt.disconnect(); };
 $("btnTime").onclick = syncTime;
 $("btnWx").onclick = () => { try { localStorage.setItem("pip.city", $("city").value.trim()); } catch (e) {} syncWeather(); };

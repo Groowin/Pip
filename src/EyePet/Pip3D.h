@@ -16,6 +16,7 @@ static a3d::Display p3dDisplay;
 static a3d::FreeRtosExecutor p3dExec(2);
 static SemaphoreHandle_t p3dLock = nullptr;
 static bool p3dOn = false;
+static const char *p3dErr = "3D іске қосылмады";
 static int p3dClip = 0;             // Idle басталады
 static float p3dYaw0 = 0, p3dPitch0 = 0;
 static bool p3dDown = false, p3dFired = false;
@@ -48,7 +49,7 @@ static void p3dPickClip(int k) {
 // Қайтарады: false = іске қосылмады (жад жетпесе т.б.)
 static bool pip3dStart(uint32_t now) {
   if (p3dOn) return true;
-  if (safeMode) return false;
+  if (safeMode) { p3dErr = "Қауіпсіз режим"; return false; }
   if (!p3dLock) p3dLock = xSemaphoreCreateMutex();
   p3dDisplay.width = gfx->width();
   p3dDisplay.height = gfx->height();
@@ -60,16 +61,23 @@ static bool pip3dStart(uint32_t now) {
   p3dDisplay.round = true;
   p3dDisplay.swapBytes = true;
   a3d::ViewerConfig cfg;
-  cfg.tileHeight = P3D_TILE_ROWS;
   cfg.background = 0;                       // таза қара: AMOLED-та пиксель сөніп тұрады
   p3dViewer.setExecutor(p3dExec);
   p3dViewer.setClock(p3dNowUs, nullptr);
   p3dViewer.setAllocator(p3dFast, p3dFastFree);
   p3dViewer.setLargeAllocator(p3dBig, p3dFastFree);
-  if (!p3dViewer.begin(p3dDisplay, cfg)) { Serial.printf("a3d begin: %s\n", p3dViewer.error()); return false; }
+  bool began = false;
+  static const int rowsTry[3] = {P3D_TILE_ROWS, 20, 10};      // жад аз болса, кішірек плиткамен қайталаймыз
+  for (int k = 0; k < 3 && !began; k++) {
+    cfg.tileHeight = rowsTry[k];
+    began = p3dViewer.begin(p3dDisplay, cfg);
+    if (!began) Serial.printf("a3d begin(%d rows): %s, free internal %u\n", rowsTry[k], p3dViewer.error(), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+  }
+  if (!began) { p3dErr = "3D: жад жетпейді"; return false; }
   if (!p3dViewer.openAsset(pip_a3d, pip_a3d_len)) {
     Serial.printf("a3d open: %s\n", p3dViewer.error());
     p3dViewer.end();
+    p3dErr = "3D: модель қате";
     return false;
   }
   p3dViewer.frameModel(1.35f);

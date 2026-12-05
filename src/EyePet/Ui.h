@@ -14,7 +14,7 @@
 #define UI_H 290
 #endif
 
-enum UiPage : uint8_t { UI_FACE, UI_LAUNCH, UI_QUICK, UI_TODAY, UI_SETTINGS, UI_SYSTEM, UI_PICK_TIMER, UI_PICK_POMO, UI_UPDATE, UI_ONB };
+enum UiPage : uint8_t { UI_FACE, UI_LAUNCH, UI_QUICK, UI_TODAY, UI_SETTINGS, UI_SYSTEM, UI_PICK_TIMER, UI_PICK_POMO, UI_UPDATE, UI_ONB, UI_WIFISETUP };
 
 // Әрекет кодтары (uiHit қайтарады)
 enum {
@@ -31,8 +31,8 @@ enum {
   UA_OV0 = 94        // 94..96: шебердегі дыбыс деңгейі
 };
 
-enum { APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SETTINGS, APP_PIP3D, APP_UPDATE, APP_N };
-static const char *const UI_APP_NAME[APP_N] = {"Сағат", "Ауа райы", "Фокус", "Таймер", "Тыныс", "Ойын", "Есеп", "Визитка", "Жүйе", "Баптау", "3D Pip", "Жаңарту"};
+enum { APP_PIP3D, APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SETTINGS, APP_WIFI, APP_UPDATE, APP_N };
+static const char *const UI_APP_NAME[APP_N] = {"3D Pip", "Сағат", "Ауа райы", "Фокус", "Таймер", "Тыныс", "Ойын", "Есеп", "Визитка", "Жүйе", "Баптау", "Wi-Fi", "Жаңарту"};
 static const char *const UI_DOW[7] = {"Жексенбі", "Дүйсенбі", "Сейсенбі", "Сәрсенбі", "Бейсенбі", "Жұма", "Сенбі"};
 static const char *const UI_MON[12] = {"қаңтар", "ақпан", "наурыз", "сәуір", "мамыр", "маусым", "шілде", "тамыз", "қыркүйек", "қазан", "қараша", "желтоқсан"};
 static const char *const UI_ACC[7] = {"Жоқ", "Көзілдірік", "Қас", "Қалпақ", "Құлаққап", "Антенна", "Бант"};
@@ -69,6 +69,7 @@ struct UiCtx {
   bool okTouch = true, okImu = true, okPmu = true, okSnd = true;
   uint32_t heapKb = 0, upMin = 0; const char *ver = "";
   bool tmrOn = false, pomoOn = false;
+  uint8_t wsSt = 0, wifiSt = 0; char wsPin[12] = "";
   uint8_t onbStep = 0, dnd = 0, rstWhy = 0; bool safe = false, resetArm = false;
   uint8_t otaSt = 0, otaPct = 0; int fwBuild = 0, newBuild = 0; const char *otaErr = "";
 };
@@ -118,6 +119,7 @@ template <class G> static inline void uiIcon(G *g, int app, int x, int y, int s,
     case APP_SYSTEM: icoGear(g, x, y, s, c); break;
     case APP_PIP3D: icoCube(g, x, y, s, c); break;
     case APP_UPDATE: icoDownload(g, x, y, s, c); break;
+    case APP_WIFI: icoWifi(g, x, y, s, c); break;
     default: icoSliders(g, x, y, s, c); break;
   }
 }
@@ -134,7 +136,8 @@ template <class G> static inline void uiDrawLauncher(G *g, const UiCtx &u) {
     uiIcon(g, app, x + 26, y + 14, 36, ac);
     kzDraw(g, KZ_S, x + w / 2, y + 62, UI_APP_NAME[app], on ? UI_ORANGE : dim565(u.c, 0.75f), KZ_CENTER);
   }
-  for (int p = 0; p < 2; p++) g->fillCircle(UI_W / 2 - 8 + p * 16, 268, p == u.launchPage ? 4 : 3, p == u.launchPage ? u.c : dim565(u.c, 0.25f));
+  const int nPg = (APP_N + 5) / 6;
+  for (int p = 0; p < nPg; p++) g->fillCircle(UI_W / 2 - (nPg - 1) * 8 + p * 16, 268, p == u.launchPage ? 4 : 3, p == u.launchPage ? u.c : dim565(u.c, 0.25f));
 }
 
 // ---- Жылдам баптаулар ----
@@ -340,6 +343,28 @@ template <class G> static inline void uiDrawUpdate(G *g, const UiCtx &u) {
     uiTile(g, 40, 168, 224, 56, col, true);
     kzDraw(g, KZ_M, cx, 182, btn, col, KZ_CENTER);
   }
+}
+
+// ---- Wi-Fi баптау беті (Pip өз нүктесін ашады) ----
+template <class G> static inline void uiDrawWifiSetup(G *g, const UiCtx &u) {
+  uiTitle(g, u, "Wi-Fi баптау");
+  int cx = UI_W / 2;
+  kzDraw(g, KZ_S, cx, 36, "1. Телефонда Wi-Fi тізімінен:", dim565(u.c, 0.6f), KZ_CENTER);
+  kzDraw(g, KZ_M, cx, 60, "Pip-Setup", u.c, KZ_CENTER);
+  char b[40];
+  snprintf(b, sizeof(b), "Құпиясөз: %s", u.wsPin);
+  kzDraw(g, KZ_S, cx, 96, b, UI_WHITE, KZ_CENTER);
+  kzDraw(g, KZ_S, cx, 132, "2. Браузерде ашыңыз:", dim565(u.c, 0.6f), KZ_CENTER);
+  kzDraw(g, KZ_M, cx, 156, "192.168.4.1", u.c, KZ_CENTER);
+  const char *st; uint16_t col = u.c;
+  if (u.wsSt == 2 || u.wsSt == 3) {
+    if (u.wifiSt == 2) st = "Қосылды";
+    else if (u.wifiSt == 3) { st = "Қосылмады: құпиясөз?"; col = UI_ORANGE; }
+    else st = "Желіге қосылуда...";
+  } else if (u.wsSt == 1) st = "Телефон қосылды";
+  else { st = "Телефонды күтуде..."; col = dim565(u.c, 0.5f); }
+  uiTile(g, 24, 206, 256, 46, col, u.wsSt != 0);
+  kzDraw(g, KZ_S, cx, 220, st, col, KZ_CENTER);
 }
 
 // ---- Бірінші қосылу шеберi ----
