@@ -197,6 +197,7 @@ template <class G> static inline void uiDrawAlarm(G *g, const UiCtx &u) {
   g->fillCircle(UI_W / 2, 98, 3, dc); g->fillCircle(UI_W / 2, 118, 3, dc);
   g->fillRoundRect(40, 192, 224, 56, 28, u.alOn ? UI_RGB(255, 112, 84) : dim565(UI_WHITE, 0.12f));
   kzDraw(g, KZ_M, UI_W / 2, 192 + 11, u.alOn ? "Қосулы" : "Өшірулі", u.alOn ? UI_RGB(8, 12, 14) : dim565(UI_WHITE, 0.8f), KZ_CENTER);
+  if (!u.timeOk) kzDraw(g, KZ_S, UI_W / 2, 258, "Уақыт белгісіз: телефонмен қос", UI_ORANGE, KZ_CENTER);
 }
 
 // ---- Калькулятор (iPhone стилі) ----

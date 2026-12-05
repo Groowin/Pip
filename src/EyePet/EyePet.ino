@@ -23,6 +23,7 @@
 #include "pin_config.h"          // XPOWERS_CHIP_AXP2101 осында анықталады, сондықтан XPowersLib-тен бұрын
 #include "XPowersLib.h"
 #include "SensorQMI8658.hpp"
+#include "SensorPCF85063.hpp"
 #include "TouchDrvCSTXXX.hpp"
 #include <Preferences.h>
 #include <stdarg.h>
@@ -54,7 +55,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.15.0-dev"
+#define FW_VERSION  "2.16.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -103,6 +104,8 @@ const int THEME_N = sizeof(THEMES) / sizeof(THEMES[0]);
 int themeIdx = 0;
 
 bool touchOk = false, imuOk = false, pmuOk = false;
+SensorPCF85063 rtc;                 // аппараттық сағат: қуат өшсе де уақыт сақталады
+bool rtcOk = false;
 float joy = 70;                     // көңіл-күй 0..100
 int batPct = -1;                    // -1 = белгісіз
 bool charging = false, autoSad = false, autoLow = false, faceDown = false;
@@ -1085,6 +1088,7 @@ void handleLine(String line, uint32_t now) {
     prefs.putShort("tzoff", (int16_t)off);
     prefs.putUChar("tzset", 1);
     timeSyncAt = now;
+    rtcWriteNow();
     reply.println("OK time");
   } else if (line == "radio") {
 #if ENABLE_LINK
@@ -1260,7 +1264,7 @@ void linkTick(uint32_t now) {
   while (phoneLink.pop(l)) handleLine(l, now);
 #endif
   if (wifiState >= 2) {
-    if (wifiState == 2) { timeSyncAt = now; reply.println("OK wifisync done"); }
+    if (wifiState == 2) { timeSyncAt = now; rtcWriteNow(); reply.println("OK wifisync done"); }
     else reply.printf("ERR wifisync failed %s\n", wifiWhy[0] ? wifiWhy : "?");
     wifiState = 0;
   }
@@ -1462,6 +1466,33 @@ void brain(uint32_t now) {
 }
 
 // ---------- іске қосу ----------
+
+// ---------- аппараттық сағат (RTC): уақыт UTC күйінде сақталады ----------
+static int64_t daysFromCivil(int y, int m, int d) {
+  y -= m <= 2; int era = (y >= 0 ? y : y - 399) / 400; unsigned yoe = (unsigned)(y - era * 400);
+  unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1; unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  return (int64_t)era * 146097 + (int64_t)doe - 719468;
+}
+void rtcWriteNow() {
+  if (!rtcOk) return;
+  time_t n = time(nullptr);
+  if (n < 1700000000L) return;
+  struct tm u; gmtime_r(&n, &u);
+  rtc.setDateTime(RTC_DateTime((uint16_t)(u.tm_year + 1900), (uint8_t)(u.tm_mon + 1), (uint8_t)u.tm_mday, (uint8_t)u.tm_hour, (uint8_t)u.tm_min, (uint8_t)u.tm_sec, (uint8_t)u.tm_wday));
+}
+void rtcRestore(uint32_t now) {
+  rtcOk = rtc.begin(Wire, IIC_SDA, IIC_SCL);
+  if (!rtcOk) { Serial.println("WARN: RTC not found"); return; }
+  RTC_DateTime d = rtc.getDateTime();
+  if (d.getYear() < 2025 || d.getYear() > 2099 || d.getMonth() < 1 || d.getMonth() > 12 || d.getDay() < 1 || d.getDay() > 31) return;   // әлі орнатылмаған
+  int64_t ep = daysFromCivil(d.getYear(), d.getMonth(), d.getDay()) * 86400LL + d.getHour() * 3600 + d.getMinute() * 60 + d.getSecond();
+  if (ep < 1700000000LL) return;
+  struct timeval tv = {(time_t)ep, 0};
+  settimeofday(&tv, NULL);
+  timeSyncAt = now ? now : 1;                       // уақыт белгілі: сағат, оятқыш, қадам күні жұмыс істейді
+  Serial.println("RTC: time restored");
+}
+
 void setup() {
   Serial.begin(115200);
   delay(300);
@@ -1522,6 +1553,7 @@ void setup() {
   randomSeed(esp_random());
   face.begin(now);
   loadName();
+  rtcRestore(millis());
   loadSettings();
   {                                          // қайта қосылу себебі және қатарынан қате болса қауіпсіз режим
     esp_reset_reason_t rr = esp_reset_reason();
