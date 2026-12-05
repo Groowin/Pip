@@ -55,7 +55,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.16.0-dev"
+#define FW_VERSION  "2.17.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -229,10 +229,14 @@ void drawRing(bool force) {
   ringOn = on;
 }
 
+bool nightTintNow = false, nightColorOn = true;     // түнде көз жылы (янтарь) түске ауысады
 void applyTheme(int i) {
   themeIdx = i % THEME_N;
   const Theme &t = THEMES[themeIdx];
-  face.colAcc = rgb565(t.ar, t.ag, t.ab);
+  if (nightTintNow) {                                   // 30% тақырып + 70% янтарь, 15% күңгірттеу
+    int r = ((t.ar * 30 + 255 * 70) / 100) * 85 / 100, g = ((t.ag * 30 + 140 * 70) / 100) * 85 / 100, b = ((t.ab * 30 + 50 * 70) / 100) * 85 / 100;
+    face.colAcc = rgb565((uint8_t)r, (uint8_t)g, (uint8_t)b);
+  } else face.colAcc = rgb565(t.ar, t.ag, t.ab);
   face.colBlush = face.colAcc;                         // минимализм: қызару да акцент түсінде (күңгірт)
   drawRing(true);
 }
@@ -900,6 +904,7 @@ void loadSettings() {
   bleEnabled = prefs.getBool("ble", true);
   wifiEnabled = prefs.getBool("wifi", false);
   wxFx = prefs.getBool("wxfx", true);
+  nightColorOn = prefs.getBool("ntc", true);
   briefDay = prefs.getUInt("brief", 0);
   if (prefs.getUChar("tzset", 0) == 1) applyTz(prefs.getShort("tzoff", 300));
   qrN = prefs.getUChar("qn", 0);
@@ -1193,6 +1198,10 @@ void handleLine(String line, uint32_t now) {
     if (id == SND_ALARM || id == SND_TIMER) { startRingSnd(now, id); ringUntil = now + 6000; }
     else soundPlay(id);
     reply.printf("OK snd %d\n", id);
+  } else if (line.startsWith("set nightcolor ")) {
+    nightColorOn = line.substring(15).toInt() != 0;
+    prefs.putBool("ntc", nightColorOn);
+    reply.printf("OK set nightcolor %d\n", (int)nightColorOn);
   } else if (line.startsWith("set clock ")) {
     int s = line.substring(10).toInt();
     if (s < 0 || s > 3) { reply.println("ERR clock"); return; }
@@ -1461,6 +1470,7 @@ void brain(uint32_t now) {
   }
   uint8_t want = (face.getMood() == M_SLEEPY) ? BRIGHT_SLEEP : BRIGHT_NORMAL;
   soundSetNight(isNight());
+  { bool nt = nightColorOn && isNight() && !styleSet; if (nt != nightTintNow) { nightTintNow = nt; applyTheme(themeIdx); } }
   if (isNight()) want = want / 2 < 8 ? 8 : want / 2;      // түнде жұмсақ
   if (screenOn && !aodOn && want != curBright) { curBright = want; gfx->setBrightness(curBright); }
 }
