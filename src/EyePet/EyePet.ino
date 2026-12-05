@@ -54,7 +54,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.14.0-dev"
+#define FW_VERSION  "2.15.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -591,6 +591,31 @@ uint32_t statsUntil = 0;
 bool alarmOn = false;
 uint8_t alarmH = 7, alarmM = 0;
 int32_t alarmFiredKey = -1;
+// қадам санағыш (акселерометр, ~50 Гц)
+uint32_t stepsToday = 0, stepsDay = 0, stepsSavedAt = 0, stepLastPeak = 0;
+uint8_t stepStreak = 0;
+float stepLp = 1.0f;
+bool stepAbove = false;
+uint32_t stepDayKey() {
+  if (!timeSyncAt) return 0;
+  time_t n = time(nullptr); struct tm t; localtime_r(&n, &t);
+  return (uint32_t)((t.tm_year - 100) * 400 + t.tm_yday + 1);
+}
+void stepsSave() { prefs.putUInt("stp", stepsToday); prefs.putUInt("stpd", stepsDay); }
+void stepsFeed(float mag, uint32_t now) {
+  stepLp += (mag - stepLp) * 0.08f;                       // баяу орташа (ауырлық күші)
+  float d = mag - stepLp;
+  if (!stepAbove && d > 0.16f) {
+    stepAbove = true;
+    uint32_t gap = now - stepLastPeak;
+    stepLastPeak = now;
+    if (gap >= 260 && gap <= 1000) {
+      if (stepStreak < 255) stepStreak++;
+      if (stepStreak == 4) stepsToday += 4; else if (stepStreak > 4) stepsToday++;
+    } else stepStreak = 0;
+  } else if (stepAbove && d < 0.06f) stepAbove = false;
+  if (stepsToday && now - stepsSavedAt > 60000UL) { stepsSavedAt = now; stepsSave(); }
+}
 bool ringing = false;
 uint32_t ringUntil = 0;
 // тыныс режимі 4-7-8
@@ -852,6 +877,7 @@ void loadSettings() {
   lastBonusDay = prefs.getUInt("bday", 0);
   memset(&dayLog, 0, sizeof(dayLog));
   if (prefs.getBytesLength("dlog") == sizeof(dayLog)) prefs.getBytes("dlog", &dayLog, sizeof(dayLog));
+  stepsToday = prefs.getUInt("stp", 0); stepsDay = prefs.getUInt("stpd", 0);
   alarmOn = prefs.getBool("alon", false);
   alarmH = prefs.getUChar("alh", 7) % 24;
   alarmM = prefs.getUChar("alm", 0) % 60;
@@ -1344,6 +1370,11 @@ void readImu(uint32_t now) {
   if (!qmi.getAccelerometer(acc.x, acc.y, acc.z)) return;
 
   float mag = sqrtf(acc.x * acc.x + acc.y * acc.y + acc.z * acc.z);   // тыныш тұрғанда ~1.0 g
+  if (!gameOn && fabsf(mag - 1.0f) < 1.0f) {                         // қатты шайқау (>1 g) қадам емес
+    uint32_t dk = stepDayKey();
+    if (dk && dk != stepsDay) { stepsDay = dk; stepsToday = 0; stepStreak = 0; stepsSave(); }   // жаңа күн
+    stepsFeed(mag, now);
+  }
   if (!gameOn && fabsf(mag - 1.0f) > 1.0f && now - lastShake > 3000) { lastShake = now; onShake(now); }
   if (!gameOn) {
     if (acc.z < -0.7f && !faceDown) {

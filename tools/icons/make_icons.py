@@ -18,7 +18,7 @@ assert len(cols) == 5 and len(rows) == 4, (cols, rows)
 S = 60
 # APP тізімі Ui.h-тағы реттен ерекшеленеді: парақ реті -> қолданба аты
 NAMES = ["TORCH", "CALC", "SW", "CLOCK", "WEATHER", "FOCUS", "TIMER", "BREATHE", "GAME", "STATS", "CARD", "SYSTEM", "SENSOR", "SETTINGS", "WIFI", "UPDATE", "STEPS", "ALARM", "NOTES", "PAW"]
-USE = 16                                       # алғашқы 16 қолданылады, қалғаны болашаққа
+USE = 18
 out = ["// AppIcons.h - автоматты жасалған (tools/icons/make_icons.py). Өңдеме.", "#pragma once", "#include <stdint.h>", "#define APPICON_S %d" % S, ""]
 for k in range(USE):
     r, c = divmod(k, 5)

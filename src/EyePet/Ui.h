@@ -15,7 +15,7 @@
 #define UI_H 290
 #endif
 
-enum UiPage : uint8_t { UI_FACE, UI_LAUNCH, UI_QUICK, UI_TODAY, UI_SETTINGS, UI_SYSTEM, UI_PICK_TIMER, UI_PICK_POMO, UI_UPDATE, UI_ONB, UI_WIFISETUP, UI_SENSOR, UI_CALC, UI_SW };
+enum UiPage : uint8_t { UI_FACE, UI_LAUNCH, UI_QUICK, UI_TODAY, UI_SETTINGS, UI_SYSTEM, UI_PICK_TIMER, UI_PICK_POMO, UI_UPDATE, UI_ONB, UI_WIFISETUP, UI_SENSOR, UI_CALC, UI_SW, UI_STEPS, UI_ALARM };
 
 // Әрекет кодтары (uiHit қайтарады)
 enum {
@@ -32,11 +32,12 @@ enum {
   UA_OV0 = 94,       // 94..96: шебердегі дыбыс деңгейі
   UA_TSX = 97, UA_TSY = 98,
   UA_CALC0 = 100,    // 100..118: калькулятор пернелері
-  UA_SW_GO = 120, UA_SW_RST = 121
+  UA_SW_GO = 120, UA_SW_RST = 121,
+  UA_AL_HU = 122, UA_AL_HD = 123, UA_AL_MU = 124, UA_AL_MD = 125, UA_AL_TG = 126
 };
 
-enum { APP_TORCH, APP_CALC, APP_SW, APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SENSOR, APP_SETTINGS, APP_WIFI, APP_UPDATE, APP_N };
-static const char *const UI_APP_NAME[APP_N] = {"Фонарь", "Есептеуіш", "Хроно", "Сағат", "Ауа райы", "Фокус", "Таймер", "Тыныс", "Ойын", "Есеп", "Визитка", "Жүйе", "Сенсор", "Баптау", "Wi-Fi", "Жаңарту"};
+enum { APP_TORCH, APP_CALC, APP_STEPS, APP_ALARM, APP_SW, APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SENSOR, APP_SETTINGS, APP_WIFI, APP_UPDATE, APP_N };
+static const char *const UI_APP_NAME[APP_N] = {"Фонарь", "Есептеуіш", "Қадам", "Оятқыш", "Хроно", "Сағат", "Ауа райы", "Фокус", "Таймер", "Тыныс", "Ойын", "Есеп", "Визитка", "Жүйе", "Сенсор", "Баптау", "Wi-Fi", "Жаңарту"};
 static const char *const UI_DOW[7] = {"Жексенбі", "Дүйсенбі", "Сейсенбі", "Сәрсенбі", "Бейсенбі", "Жұма", "Сенбі"};
 static const char *const UI_MON[12] = {"қаңтар", "ақпан", "наурыз", "сәуір", "мамыр", "маусым", "шілде", "тамыз", "қыркүйек", "қазан", "қараша", "желтоқсан"};
 static const char *const UI_ACC[7] = {"Жоқ", "Көзілдірік", "Қас", "Қалпақ", "Құлаққап", "Антенна", "Бант"};
@@ -76,7 +77,7 @@ struct UiCtx {
   float ax = 0, ay = 0, az = 1; bool tsxp = true, tsyp = true;
   uint8_t wsSt = 0, wifiSt = 0; char wsPin[12] = "";
   uint8_t onbStep = 0, dnd = 0, rstWhy = 0; bool safe = false, resetArm = false;
-  uint32_t nowMs = 0; uint8_t otaSt = 0, otaPct = 0; int fwBuild = 0, newBuild = 0; const char *otaErr = "";
+  uint32_t nowMs = 0; uint32_t steps = 0; bool alOn = false; uint8_t alH = 7, alM = 0; uint8_t otaSt = 0, otaPct = 0; int fwBuild = 0, newBuild = 0; const char *otaErr = "";
 };
 
 // ---- геометрия ----
@@ -131,12 +132,6 @@ template <class G> static inline void uiIcon(G *g, int app, int x, int y, int s,
     default: icoSliders(g, x, y, s, c); break;
   }
 }
-// iOS стиліндегі түстер: әр қолданбаның өз реңкі (қанықтығы төмен, қымбат көрінеді)
-static const uint16_t UI_APP_COL[APP_N] = {
-  UI_RGB(255, 200, 87), UI_RGB(255, 159, 67), UI_RGB(141, 255, 194), UI_RGB(240, 244, 247), UI_RGB(110, 190, 255),
-  UI_RGB(255, 159, 67), UI_RGB(255, 159, 67), UI_RGB(141, 255, 194), UI_RGB(255, 158, 203), UI_RGB(127, 232, 255),
-  UI_RGB(240, 244, 247), UI_RGB(170, 178, 190), UI_RGB(195, 166, 255), UI_RGB(170, 178, 190), UI_RGB(110, 190, 255),
-  UI_RGB(141, 255, 194)};
 // Дайын сурет (RGB565) кадр буферіне көшіріледі
 template <class G> static inline void uiBlit(G *g, int x, int y, const uint16_t *src, int w, int h) {
   uint16_t *fb = g->getFramebuffer(); int W = g->width(), H = g->height();
@@ -147,7 +142,7 @@ template <class G> static inline void uiBlit(G *g, int x, int y, const uint16_t 
   }
 }
 static const uint16_t *const UI_APP_ICON[APP_N] = {
-  APPICON_TORCH, APPICON_CALC, APPICON_SW, APPICON_CLOCK, APPICON_WEATHER, APPICON_FOCUS, APPICON_TIMER, APPICON_BREATHE,
+  APPICON_TORCH, APPICON_CALC, APPICON_STEPS, APPICON_ALARM, APPICON_SW, APPICON_CLOCK, APPICON_WEATHER, APPICON_FOCUS, APPICON_TIMER, APPICON_BREATHE,
   APPICON_GAME, APPICON_STATS, APPICON_CARD, APPICON_SYSTEM, APPICON_SENSOR, APPICON_SETTINGS, APPICON_WIFI, APPICON_UPDATE};
 template <class G> static inline void uiDrawLauncher(G *g, const UiCtx &u) {
   uiTitle(g, u, "Қолданбалар");
@@ -164,6 +159,44 @@ template <class G> static inline void uiDrawLauncher(G *g, const UiCtx &u) {
   }
   const int nPg = (APP_N + 5) / 6;
   for (int p = 0; p < nPg; p++) g->fillCircle(UI_W / 2 - (nPg - 1) * 8 + p * 16, 270, p == u.launchPage ? 4 : 3, p == u.launchPage ? u.c : dim565(u.c, 0.25f));
+}
+
+// ---- Қадам санағыш ----
+#define UI_STEP_GOAL 6000
+template <class G> static inline void uiDrawSteps(G *g, const UiCtx &u) {
+  uiTitle(g, u, "Қадам");
+  const int cx = UI_W / 2, cy = 140, R = 94;
+  float p = u.steps >= UI_STEP_GOAL ? 1.0f : (float)u.steps / UI_STEP_GOAL;
+  for (int a = 0; a < 360; a += 2) {
+    float rad = (a - 90) * 3.14159265f / 180.0f;
+    int x = cx + (int)(R * cosf(rad)), y = cy + (int)(R * sinf(rad));
+    g->fillCircle(x, y, 4, a <= p * 360.0f ? UI_RGB(190, 255, 80) : dim565(UI_WHITE, 0.12f));
+  }
+  char t[16]; snprintf(t, sizeof t, "%u", (unsigned)u.steps);
+  kzDraw(g, KZ_L, cx, cy - 34, t, UI_WHITE, KZ_CENTER);
+  char s[40]; snprintf(s, sizeof s, "мақсат %d", UI_STEP_GOAL);
+  kzDraw(g, KZ_S, cx, cy + 22, s, dim565(UI_WHITE, 0.55f), KZ_CENTER);
+  char k[24]; snprintf(k, sizeof k, "%.1f км", u.steps * 0.00072f);
+  kzDraw(g, KZ_S, cx, cy + 46, k, dim565(UI_RGB(190, 255, 80), 0.9f), KZ_CENTER);
+  kzDraw(g, KZ_S, cx, 262, "Pip жүргенде санайды", dim565(UI_WHITE, 0.35f), KZ_CENTER);
+}
+
+// ---- Оятқыш ----
+template <class G> static inline void uiArrow(G *g, int cx, int cy, bool up, uint16_t col) {
+  StrokePath p; if (up) { p.pt(0, 1); p.pt(.5f, 0); p.pt(1, 1); } else { p.pt(0, 0); p.pt(.5f, 1); p.pt(1, 0); }
+  strokePoly(g, p, cx - 12, cy - 6, 24, 12, 3, col);
+}
+template <class G> static inline void uiDrawAlarm(G *g, const UiCtx &u) {
+  uiTitle(g, u, "Оятқыш");
+  uint16_t dc = u.alOn ? UI_WHITE : dim565(UI_WHITE, 0.6f), ac = dim565(UI_WHITE, 0.55f);
+  uiArrow(g, 90, 60, true, ac); uiArrow(g, 214, 60, true, ac);
+  uiArrow(g, 90, 166, false, ac); uiArrow(g, 214, 166, false, ac);
+  char h[4], m[4]; snprintf(h, 4, "%02d", u.alH); snprintf(m, 4, "%02d", u.alM);
+  kzDraw(g, KZ_L, 90, 84, h, dc, KZ_CENTER);
+  kzDraw(g, KZ_L, 214, 84, m, dc, KZ_CENTER);
+  g->fillCircle(UI_W / 2, 98, 3, dc); g->fillCircle(UI_W / 2, 118, 3, dc);
+  g->fillRoundRect(40, 192, 224, 56, 28, u.alOn ? UI_RGB(255, 112, 84) : dim565(UI_WHITE, 0.12f));
+  kzDraw(g, KZ_M, UI_W / 2, 192 + 11, u.alOn ? "Қосулы" : "Өшірулі", u.alOn ? UI_RGB(8, 12, 14) : dim565(UI_WHITE, 0.8f), KZ_CENTER);
 }
 
 // ---- Калькулятор (iPhone стилі) ----
@@ -641,6 +674,13 @@ static inline int uiHit(int page, const UiCtx &u, int x, int y, int *val) {
       break;
     case UI_SYSTEM:
       if (in(0, 32 + 10 * 23 - 2, UI_W, 26)) return UA_RESET;
+      break;
+    case UI_ALARM:
+      if (in(30, 36, 120, 56)) return UA_AL_HU;
+      if (in(154, 36, 120, 56)) return UA_AL_MU;
+      if (in(30, 140, 120, 56)) return UA_AL_HD;
+      if (in(154, 140, 120, 56)) return UA_AL_MD;
+      if (in(40, 192, 224, 56)) return UA_AL_TG;
       break;
     case UI_SW:
       if (in(40, 150, 224, 56)) return UA_SW_GO;
