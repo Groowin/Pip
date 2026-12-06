@@ -55,7 +55,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.19.0-dev"
+#define FW_VERSION  "2.20.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -110,6 +110,7 @@ float joy = 70;                     // көңіл-күй 0..100
 int batPct = -1;                    // -1 = белгісіз
 bool charging = false, autoSad = false, autoLow = false, faceDown = false;
 uint32_t lastAct = 0, yawnAt = 0, lastShake = 0, lastImu = 0, lastBat = 0;
+uint16_t frameMs = 33;                  // бейімделгіш кадр аралығы (30 кадр/с, ауырласа 40-50)
 uint32_t lastFrame = 0, lastLog = 0, frames = 0, lastBrain = 0, lastGame = 0, clockUntil = 0;
 uint8_t curBright = BRIGHT_NORMAL;
 float bx = 0, by = 0;               // еңкейту базалық деңгейі (баяу бейімделеді)
@@ -1377,6 +1378,36 @@ void onTouch(uint32_t now, int x, int y) {
 }
 
 // ---------- датчиктер ----------
+
+// ---------- қозғалыс ым-ишаралары: бас шайқау (жоқ), ия-ия, айналу, еркін құлау ----------
+void motionGestures(uint32_t now, float mag) {
+  static float hx[25], hy[25]; static uint8_t hi = 0, hn = 0;
+  static uint32_t spinS = 0, fallS = 0, lastG = 0;
+  hx[hi] = acc.x; hy[hi] = acc.y; hi = (hi + 1) % 25; if (hn < 25) hn++;
+  if (gameOn || faceDown || clockUntil > now || now - lastG < 3000 || face.getMood() != M_NORMAL) { spinS = 0; fallS = 0; return; }
+  // еркін құлау / лақтыру: ауырлық күші жоғалады
+  if (mag < 0.35f) { if (!fallS) fallS = now; else if (now - fallS > 150) { fallS = 0; lastG = now; lastAct = now; soundPlay(SND_SHAKE); face.setMood(M_SCARED, 2000, now); return; } } else fallS = 0;
+  // айналу: гироскоп (экран осі айналасында)
+  float gx, gy, gz;
+  if (imuOk && qmi.getGyroscope(gx, gy, gz)) {
+    if (fabsf(gz) > 240.0f) {
+      if (!spinS) spinS = now;
+      else if (now - spinS > 1500) { spinS = 0; lastG = now; lastAct = now; soundPlay(SND_SHAKE); face.setMood(M_DIZZY, 2600, now); return; }
+      else if (now - spinS > 450) { face.setMood(M_LAUGH, 1800, now); soundPlay(SND_SWIPE); lastG = now - 1200; lastAct = now; }
+    } else spinS = 0;
+  }
+  // бас шайқау / ия: бір ось бойынша 3+ рет бағыт ауысуы, айтарлықтай амплитуда
+  if (hn < 25 || fabsf(mag - 1.0f) > 1.0f) return;
+  float mnx = 9, mxx = -9, mny = 9, mxy = -9;
+  for (int i = 0; i < 25; i++) { mnx = fminf(mnx, hx[i]); mxx = fmaxf(mxx, hx[i]); mny = fminf(mny, hy[i]); mxy = fmaxf(mxy, hy[i]); }
+  float ax = mxx - mnx, ay = mxy - mny;
+  auto cross = [&](float *h, float mid) { int c = 0; bool a = h[0] > mid; for (int i = 1; i < 25; i++) { bool b = h[(hi + i) % 25] > mid; if (b != a) { c++; a = b; } } return c; };
+  float midx = (mxx + mnx) / 2, midy = (mxy + mny) / 2;
+  int cxn = cross(hx, midx), cyn = cross(hy, midy);
+  if (ax > 0.55f && ax > ay * 2 && cxn >= 4) { lastG = now; lastAct = now; soundPlay(SND_SET); face.setMood(M_SAD, 1800, now); face.look(-1.0f, 0); }          // оңға-солға = «жоқ»
+  else if (ay > 0.55f && ay > ax * 2 && cyn >= 4) { lastG = now; lastAct = now; soundPlay(SND_UP); face.setMood(M_HAPPY, 1800, now); }                                // жоғары-төмен = «иә»
+}
+
 void readImu(uint32_t now) {
   if (!imuOk || now - lastImu < 20) return;       // ~50 Гц
   lastImu = now;
@@ -1390,6 +1421,7 @@ void readImu(uint32_t now) {
     stepsFeed(mag, now);
   }
   if (!gameOn && fabsf(mag - 1.0f) > 1.0f && now - lastShake > 3000) { lastShake = now; onShake(now); }
+  else motionGestures(now, mag);
   if (!gameOn) {
     if (acc.z < -0.7f && !faceDown) {
       faceDown = true; faceDownAt = now; focusing = true; focusStart = now; lastAct = now;
@@ -1561,6 +1593,8 @@ void setup() {
   if (imuOk) {
     qmi.configAccelerometer(SensorQMI8658::ACC_RANGE_4G, SensorQMI8658::ACC_ODR_125Hz, SensorQMI8658::LPF_MODE_0);
     qmi.enableAccelerometer();
+    qmi.configGyroscope(SensorQMI8658::GYR_RANGE_512DPS, SensorQMI8658::GYR_ODR_112_1Hz, SensorQMI8658::LPF_MODE_0);
+    qmi.enableGyroscope();
   } else {
     Serial.println("WARN: QMI8658 (IMU) not found");
   }
@@ -1710,7 +1744,12 @@ void loop() {
   if (aodOn) { aodTick(); delay(40); return; }  // түнгі сағат: минутына бір рет қана сызамыз
   if (!gameOn) drawRing(false);
 
-  if (now - lastFrame >= FRAME_MS) {
+  if (now - lastFrame >= frameMs) {
+    {                                            // кадр қарқынын өлшеу: ұстай алмаса, баяулатып тұрақтандырамыз (қалтырауға қарағанда ұнтақ)
+      static uint32_t prevF = 0, sum = 0; static uint8_t cnt = 0;
+      if (prevF && now - prevF < 200) { sum += now - prevF; if (++cnt == 45) { uint32_t avg = sum / 45; if (avg > frameMs + 9 && frameMs < 50) frameMs += 6; sum = 0; cnt = 0; } }
+      prevF = now;
+    }
     lastFrame = now;
     if (!gameOn && uiKey() != uiKeyPrev) uiTransition(now);
     if (gameOn) {
