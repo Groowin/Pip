@@ -55,7 +55,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.20.0-dev"
+#define FW_VERSION  "2.21.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -683,6 +683,50 @@ void breatheStartNow(uint32_t now) {
   breatheStart = now;
   screenWake(now);
 }
+// ---------- Қамқорлық: су, қозғалыс еске салғышы, «сағындым» ----------
+bool remindOn = true;                       // set remind 0/1 (NVS: "rem")
+uint32_t nextWaterAt = 0, nextStandAt = 0;  // millis(); 0 = әлі бапталмаған
+uint32_t lastStepSeen = 0, lastMoveAt = 0;  // қадам өзгерген соңғы сәт
+uint32_t lastSeenSaved = 0;                 // соңғы белсенділік (epoch) NVS-ке жазылған мезет
+bool greetChecked = false;                  // жүктелген соң «сағындым» бір рет тексеріледі
+bool isNight();
+void missYou(uint32_t now, uint32_t hoursAway) {
+  screenWake(now);
+  face.setMood(M_LOVE, 4500, now);
+  soundPlay(SND_HUG);
+  showToast(hoursAway >= 24 ? "Сағындым!" : "Қайттың!", now);
+  bondAdd(hoursAway >= 24 ? 6 : 3, now);
+}
+void remindTick(uint32_t now, const struct tm &t) {
+  if (!remindOn) return;
+  if (stepsToday != lastStepSeen) { lastStepSeen = stepsToday; lastMoveAt = now; }
+  bool day = t.tm_hour >= 9 && t.tm_hour < 21 && !isNight();
+  if (!nextWaterAt) { nextWaterAt = now + 90UL * 60000UL; nextStandAt = now + 60UL * 60000UL; lastMoveAt = now; }
+  bool busy = pomoOn || gameOn || ringing || faceDown || breatheOn;
+  if (!day || busy) return;
+  if ((int32_t)(now - nextWaterAt) >= 0) {
+    nextWaterAt = now + 90UL * 60000UL;
+    screenWake(now);
+    face.setMood(M_CURIOUS, 3500, now);
+    soundPlay(SND_NOTIF);
+    showToast("Су іш!", now);
+    bondAdd(1, now);
+    reply.println("EVT remind water");
+    return;
+  }
+  // отырып қалды: қолданушы Pip-ті ұстап отыр (соңғы 5 мин ішінде белсенді), бірақ 60 мин қадам жоқ
+  if ((int32_t)(now - nextStandAt) >= 0 && now - lastMoveAt >= 60UL * 60000UL) {
+    if (now - lastAct < 5UL * 60000UL) {
+      nextStandAt = now + 60UL * 60000UL;
+      screenWake(now);
+      face.setMood(M_HAPPY, 3500, now);
+      soundPlay(SND_UP);
+      showToast("Қозғал!", now);
+      bondAdd(1, now);
+      reply.println("EVT remind stand");
+    } else nextStandAt = now + 10UL * 60000UL;
+  } else if (now - lastMoveAt < 60UL * 60000UL) nextStandAt = now + 60UL * 60000UL - (now - lastMoveAt);
+}
 void lifeTick(uint32_t now) {
   if (now - lastLifeTick < 1000) return;
   lastLifeTick = now;
@@ -723,6 +767,20 @@ void lifeTick(uint32_t now) {
   }
   uint32_t today = todayNum();
   if (!today) return;
+  {
+    time_t nn = time(nullptr); struct tm tt; localtime_r(&nn, &tt);
+    if (!greetChecked && nn > 1700000000L) {         // жүктелген соң: ұзақ жоқтан кейін «сағындым»
+      greetChecked = true;
+      uint32_t last = prefs.getUInt("lseen", 0);
+      if (last > 1700000000UL && (uint32_t)nn > last && (uint32_t)nn - last > 6UL * 3600UL)
+        missYou(now, ((uint32_t)nn - last) / 3600UL);
+    }
+    if (now - lastSeenSaved > 600000UL || !lastSeenSaved) {       // 10 минутта бір рет белсенділік белгісі
+      lastSeenSaved = now ? now : 1;
+      if (now - lastAct < 600000UL) prefs.putUInt("lseen", (uint32_t)nn);
+    }
+    remindTick(now, tt);
+  }
   if (today != lastBonusDay) {                         // күн сайынғы бонус
     lastBonusDay = today;
     prefs.putUInt("bday", today);
@@ -907,6 +965,7 @@ void loadSettings() {
   wifiEnabled = prefs.getBool("wifi", false);
   wxFx = prefs.getBool("wxfx", true);
   nightColorOn = prefs.getBool("ntc", true);
+  remindOn = prefs.getBool("rem", true);
   briefDay = prefs.getUInt("brief", 0);
   if (prefs.getUChar("tzset", 0) == 1) applyTz(prefs.getShort("tzoff", 300));
   qrN = prefs.getUChar("qn", 0);
@@ -1002,9 +1061,9 @@ void pomoStart(int w, int b, uint32_t now) {
 }
 // Барлық баптауларды телефонға жібереді (Link беті осыдан синхрондалады). Меню арқылы өзгерткенде де шақырылады.
 void emitState() {
-  reply.printf("OK state clk=%d vol=%d aod=%d soff=%u acc=%d th=%d ble=%d wifi=%d wxfx=%d min=%d pomo=%d",
+  reply.printf("OK state clk=%d vol=%d aod=%d soff=%u acc=%d th=%d ble=%d wifi=%d wxfx=%d min=%d pomo=%d rem=%d",
                (int)clockStyle, (int)sndVol, (int)aodMode, (unsigned)screenOffS, (int)stA, themeIdx,
-               (int)bleEnabled, (int)wifiEnabled, (int)wxFx, (int)face.minimal, (int)pomoOn);
+               (int)bleEnabled, (int)wifiEnabled, (int)wxFx, (int)face.minimal, (int)pomoOn, (int)remindOn);
 }
 
 void handleLine(String line, uint32_t now) {
@@ -1200,6 +1259,11 @@ void handleLine(String line, uint32_t now) {
     if (id == SND_ALARM || id == SND_TIMER) { startRingSnd(now, id); ringUntil = now + 6000; }
     else soundPlay(id);
     reply.printf("OK snd %d\n", id);
+  } else if (line.startsWith("set remind ")) {
+    remindOn = line.substring(11).toInt() != 0;
+    prefs.putBool("rem", remindOn);
+    nextWaterAt = 0;
+    reply.printf("OK set remind %d\n", (int)remindOn);
   } else if (line.startsWith("set nightcolor ")) {
     nightColorOn = line.substring(15).toInt() != 0;
     prefs.putBool("ntc", nightColorOn);

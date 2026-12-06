@@ -119,6 +119,12 @@
       </select>
     </div>
     <div class="row">
+      <label for="sRem">Еске салғыш (су, қозғалыс):</label>
+      <select id="sRem" disabled>
+        <option value="1">қосулы</option><option value="0">өшірулі</option>
+      </select>
+    </div>
+    <div class="row">
       <label for="sAcc">Аксессуар:</label>
       <select id="sAcc" disabled>
         <option value="0">жоқ</option><option value="1">көзілдірік</option><option value="2">қас</option>
@@ -228,7 +234,7 @@ const RXC = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";   // телефон -> Pip
 const TXC = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";   // Pip -> телефон (notify)
 const $ = (id) => document.getElementById(id);
 const CTRL = ["btnTime","btnWx","btnFxOn","btnFxOff","btnBleOff","btnWifiOn","btnWifiOff","btnRadio",
-              "btnWifiSave","btnWifiSync","btnWifiForget","sOff","sAod","btnLife","btnTimer","btnTimerOff","btnAlarm","btnAlarmOff","btnBreathe","btnStop","sAcc","sClk","btnPomo","btnPomoOff","vol","sndSel","btnSnd","btnN3","btnN0","btnHello","btnDisc"];
+              "btnWifiSave","btnWifiSync","btnWifiForget","sOff","sAod","btnLife","btnTimer","btnTimerOff","btnAlarm","btnAlarmOff","btnBreathe","btnStop","sAcc","sClk","sRem","btnPomo","btnPomoOff","vol","sndSel","btnSnd","btnN3","btnN0","btnHello","btnDisc"];
 let dev = null, rx = null, tx = null, queue = Promise.resolve(), inbuf = "";
 
 function log(msg, cls) {
@@ -273,7 +279,7 @@ function applyState(l) {
   const kv = {};
   l.slice(9).split(" ").forEach((p) => { const i = p.indexOf("="); if (i > 0) kv[p.slice(0, i)] = p.slice(i + 1); });
   const set = (id, v) => { const el = $(id); if (!el || v === undefined) return; if (el.options && ![...el.options].some((o) => o.value === String(v))) return; el.value = String(v); };
-  set("sClk", kv.clk); set("sAcc", kv.acc); set("sAod", kv.aod); set("sOff", kv.soff);
+  set("sClk", kv.clk); set("sRem", kv.rem); set("sAcc", kv.acc); set("sAod", kv.aod); set("sOff", kv.soff);
   if (kv.vol !== undefined) { $("vol").value = kv.vol; $("volv").textContent = kv.vol; }
 }
 function handleReply(l) {
@@ -400,6 +406,7 @@ $("btnSnd").onclick = () => send("snd " + $("sndSel").value);
 $("btnPomo").onclick = () => { const w = Math.max(1, Math.min(180, parseInt($("pw").value, 10) || 25)), b = Math.max(1, Math.min(60, parseInt($("pb").value, 10) || 5)); send("pomo start " + w + " " + b); };
 $("btnPomoOff").onclick = () => send("pomo stop");
 $("sClk").onchange = () => send("set clock " + $("sClk").value);
+$("sRem").onchange = () => send("set remind " + $("sRem").value);
 $("sAcc").onchange = () => send("acc " + $("sAcc").value);
 $("btnN3").onclick = () => send("notif 3");
 $("btnN0").onclick = () => send("notif 0");
