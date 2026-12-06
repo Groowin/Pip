@@ -55,7 +55,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.21.0-dev"
+#define FW_VERSION  "2.22.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -330,7 +330,7 @@ uint8_t notifN = 0;
 uint32_t notifAt = 0;
 // экрандағы қысқа жазу (Bluetooth/Wi-Fi ауыстырғанда)
 uint32_t toastUntil = 0;
-char toastTxt[28] = "";
+char toastTxt[44] = "";
 
 // Жауап: Serial-ға да, телефонға да (BLE) жіберіледі
 struct Reply {
@@ -390,8 +390,14 @@ void wifiSyncStart(uint32_t now) {
   wifiState = 1;
   if (xTaskCreate(wifiTask, "wifisync", 8192, j, 1, NULL) != pdPASS) { delete j; wifiState = 3; }
 }
+// UTF-8 таңбасын ортасынан қимай көшіреді (қазақ әріптері 2 байт)
+void u8cpy(char *dst, const char *src, size_t n) {
+  size_t l = strlen(src);
+  if (l >= n) { l = n - 1; while (l > 0 && ((uint8_t)src[l] & 0xC0) == 0x80) l--; }
+  memcpy(dst, src, l); dst[l] = 0;
+}
 void showToast(const char *t, uint32_t now) {
-  strlcpy(toastTxt, t, sizeof(toastTxt));
+  u8cpy(toastTxt, t, sizeof(toastTxt));
   toastUntil = now + 2000;
 }
 void toggleBle(uint32_t now) {
@@ -587,9 +593,96 @@ void drawHud(uint32_t now) {
     kzDraw(canvas, KZ_S, CANVAS_W - 34, CANVAS_H - 57, b, 0, KZ_CENTER);
   }
   if (toastUntil > now) {
-    canvas->fillRect(24, 24, CANVAS_W - 48, 36, 0);
-    kzDraw(canvas, KZ_M, CANVAS_W / 2, 26, toastTxt, face.colAcc, KZ_CENTER);
+    canvas->fillRect(12, 24, CANVAS_W - 24, 36, 0);
+    bool wide = kzWidth(KZ_M, toastTxt) > CANVAS_W - 40;
+    kzDraw(canvas, wide ? KZ_S : KZ_M, CANVAS_W / 2, wide ? 30 : 26, toastTxt, face.colAcc, KZ_CENTER);
   }
+}
+
+// ---------- Pip API: сырттан келетін карточка (card), toast, mood ----------
+uint32_t cardUntil = 0, cardStart = 0;
+bool cardActive = false;
+char cardTitle[64] = "", cardBody[200] = "";
+uint16_t cardCol = 0;
+bool cardColor(const String &v, uint16_t &out) {
+  String t = v; t.trim(); t.toLowerCase();
+  if (t.startsWith("#")) t = t.substring(1);
+  static const struct { const char *n; uint8_t r, g, b; } NM[] = {
+    {"red", 255, 90, 90}, {"green", 110, 235, 140}, {"blue", 100, 160, 255}, {"orange", 255, 160, 70},
+    {"yellow", 255, 220, 90}, {"pink", 255, 130, 200}, {"purple", 180, 130, 255}, {"cyan", 127, 232, 255}, {"white", 240, 240, 240}};
+  for (auto &e : NM) if (t == e.n) { out = rgb565(e.r, e.g, e.b); return true; }
+  if (t.length() == 6) {
+    for (int i = 0; i < 6; i++) if (!isxdigit((unsigned char)t[i])) return false;
+    long v2 = strtol(t.c_str(), nullptr, 16);
+    out = rgb565((v2 >> 16) & 255, (v2 >> 8) & 255, v2 & 255);
+    return true;
+  }
+  return false;
+}
+// Мәтінді ені бойынша жолдарға бөледі (UTF-8, сөз бойынша, ұзын сөз символ бойынша)
+int cardWrap(const char *src, char (*ln)[72], int maxLn, int maxW) {
+  int n = 0;
+  char cur[72] = "";
+  const char *p = src;
+  while (*p && n < maxLn) {
+    const char *w = p;
+    while (*p && *p != ' ' && *p != '\n') p++;
+    char word[72];
+    size_t wl = (size_t)(p - w); if (wl > 70) wl = 70;
+    memcpy(word, w, wl); word[wl] = 0;
+    bool nl = (*p == '\n');
+    if (*p) p++;
+    char tryb[144];
+    snprintf(tryb, sizeof(tryb), cur[0] ? "%s %s" : "%s%s", cur, word);
+    if (kzWidth(KZ_S, tryb) <= maxW && strlen(tryb) < 70) {
+      strlcpy(cur, tryb, sizeof(cur));
+    } else {
+      if (cur[0]) { strlcpy(ln[n++], cur, 72); cur[0] = 0; if (n >= maxLn) break; }
+      // сөз өзі тым ұзын болса символдап кесеміз
+      const char *q = word; char part[72]; size_t pl = 0;
+      while (*q && n < maxLn) {
+        const char *c0 = q; kzNext(q);
+        size_t cl = (size_t)(q - c0);
+        memcpy(part + pl, c0, cl); part[pl + cl] = 0;
+        if (kzWidth(KZ_S, part) > maxW || pl + cl > 68) { part[pl] = 0; strlcpy(ln[n++], part, 72); pl = 0; q = c0; if (n >= maxLn) break; continue; }
+        pl += cl;
+      }
+      if (pl && n < maxLn) { part[pl] = 0; strlcpy(cur, part, sizeof(cur)); }
+    }
+    if (nl && cur[0] && n < maxLn) { strlcpy(ln[n++], cur, 72); cur[0] = 0; }
+  }
+  if (cur[0] && n < maxLn) strlcpy(ln[n++], cur, 72);
+  return n;
+}
+void drawPushCard(uint32_t now) {
+  uint16_t c = cardCol ? cardCol : face.colAcc;
+  int cx = CANVAS_W / 2;
+  char ttl[64];
+  u8cpy(ttl, cardTitle, sizeof(ttl));
+  bool tw = kzWidth(KZ_M, ttl) > CANVAS_W - 50;
+  if (tw && kzWidth(KZ_S, ttl) > CANVAS_W - 40) {      // ұзын тақырып: кішірек қаріп, сыймаса «..» қойып кесеміз
+    while (strlen(ttl) > 3 && kzWidth(KZ_S, ttl) > CANVAS_W - 70) {
+      size_t n = strlen(ttl);
+      do { n--; } while (n > 0 && ((uint8_t)ttl[n] & 0xC0) == 0x80);   // соңғы UTF-8 таңбасын алып тастау
+      ttl[n] = 0;
+    }
+    strlcat(ttl, "..", sizeof(ttl));
+  }
+  kzDraw(canvas, tw ? KZ_S : KZ_M, cx, tw ? 40 : 34, ttl, c, KZ_CENTER);
+  canvas->fillRoundRect(cx - 24, 78, 48, 3, 1, c);
+  static char ln[6][72];
+  int n = cardWrap(cardBody, ln, 6, CANVAS_W - 56);
+  int y0 = 100 + (6 - n) * 6;
+  for (int i = 0; i < n; i++) kzDraw(canvas, KZ_S, cx, y0 + i * 26, ln[i], 0xFFFF, KZ_CENTER);
+  uint32_t tot = cardUntil - cardStart, el = now - cardStart;
+  int bw = tot ? (int)(140UL * (tot > el ? tot - el : 0) / tot) : 0;
+  canvas->fillRoundRect(cx - 70, CANVAS_H - 22, 140, 3, 1, dim565(c, 0.2f));
+  if (bw > 2) canvas->fillRoundRect(cx - 70, CANVAS_H - 22, bw, 3, 1, c);
+}
+bool moodByName(const String &n, Mood &m) {
+  static const char *N[M_COUNT] = {"normal", "happy", "sleepy", "surprised", "sad", "dizzy", "yawn", "angry", "curious", "love", "think", "laugh", "scared"};
+  for (int i = 0; i < M_COUNT; i++) if (n == N[i]) { m = (Mood)i; return true; }
+  return false;
 }
 
 // ---------- Life: достық деңгейі, фокус журналы, таймер, оятқыш, тыныс ----------
@@ -731,6 +824,7 @@ void lifeTick(uint32_t now) {
   if (now - lastLifeTick < 1000) return;
   lastLifeTick = now;
   bondSaveTick(now);
+  if (cardActive && (int32_t)(now - cardUntil) >= 0) { cardActive = false; reply.println("EVT card done"); }
   if (ringing) lastAct = now;                          // дабыл кезінде экран сөнбейді
   if (ringing && now > ringUntil) stopRing(now);
   if (tmrEndAt && (int32_t)(now - tmrEndAt) >= 0) {
@@ -1259,6 +1353,49 @@ void handleLine(String line, uint32_t now) {
     if (id == SND_ALARM || id == SND_TIMER) { startRingSnd(now, id); ringUntil = now + 6000; }
     else soundPlay(id);
     reply.printf("OK snd %d\n", id);
+  } else if (line == "api") {
+    reply.printf("OK api 1 fw=%s caps=card,toast,mood,snd,timer,notif,remind,state\n", FW_VERSION);
+  } else if (line.startsWith("toast ")) {
+    String t = line.substring(6); t.trim();
+    if (!t.length()) { reply.println("ERR toast"); return; }
+    screenWake(now);
+    showToast(t.c_str(), now);
+    toastUntil = now + 3500;
+    face.setMood(M_CURIOUS, 2500, now);
+    soundPlay(SND_NOTIF);
+    reply.println("OK toast");
+  } else if (line.startsWith("mood ")) {
+    String a = line.substring(5); a.trim();
+    int sp = a.indexOf(' ');
+    int sec = 4;
+    if (sp > 0) { sec = a.substring(sp + 1).toInt(); a = a.substring(0, sp); }
+    a.toLowerCase();
+    Mood m;
+    if (!moodByName(a, m)) { reply.println("ERR mood"); return; }
+    if (sec < 1) sec = 1; if (sec > 60) sec = 60;
+    screenWake(now);
+    face.setMood(m, (uint32_t)sec * 1000UL, now);
+    reply.printf("OK mood %s\n", a.c_str());
+  } else if (line.startsWith("card ")) {
+    String a = line.substring(5);
+    String f[4]; int k = 0, from = 0;
+    for (int i = 0; i <= (int)a.length() && k < 4; i++) {
+      if (i == (int)a.length() || (a[i] == '|' && k < 3)) { f[k++] = a.substring(from, i); from = i + 1; }
+    }
+    f[0].trim(); f[1].trim();
+    if (!f[0].length()) { reply.println("ERR card"); return; }
+    u8cpy(cardTitle, f[0].c_str(), sizeof(cardTitle));
+    u8cpy(cardBody, f[1].c_str(), sizeof(cardBody));
+    uint16_t cc = 0;
+    cardCol = (k > 2 && cardColor(f[2], cc)) ? cc : 0;
+    int sec = (k > 3) ? f[3].toInt() : 10;
+    if (sec < 2) sec = 10; if (sec > 120) sec = 120;
+    uiCloseOverlays();
+    if (uiPage != UI_FACE) uiClose(now);
+    cardStart = now; cardUntil = now + (uint32_t)sec * 1000UL; cardActive = true;
+    screenWake(now);
+    soundPlay(SND_NOTIF);
+    reply.println("OK card");
   } else if (line.startsWith("set remind ")) {
     remindOn = line.substring(11).toInt() != 0;
     prefs.putBool("rem", remindOn);
@@ -1427,6 +1564,7 @@ void onTouch(uint32_t now, int x, int y) {
   if (statsUntil > now) { statsUntil = 0; return; }
   if (weatherUntil > now) { weatherUntil = 0; return; }
   if (briefUntil > now) { briefUntil = 0; return; }
+  if (cardUntil > now) { cardUntil = 0; return; }
   if (qrUntil > now) { qrUntil = 0; return; }
   if (clockStyle >= 3 && clockUntil > now && !ringing) { clockUntil = 0; return; }
   if (gameOn) { if (gend - now <= 19200UL) gameEnd(now); return; }       // кез келген жерді бассаң шығады
@@ -1721,7 +1859,7 @@ void torchPaint(uint32_t now) {
 // Күн сайын таңертең бір рет: бет көрінгенде есепті шығарады
 void briefCheck(uint32_t now) {
   if (safeMode || briefUntil > now || !screenOn || aodOn || gameOn || ringing || uiPage != UI_FACE) return;
-  if (qrUntil > now || statsUntil > now || weatherUntil > now || breatheOn) return;
+  if (qrUntil > now || statsUntil > now || weatherUntil > now || cardUntil > now || breatheOn) return;
   uint32_t today = todayNum();
   if (!today || today == briefDay) return;
   time_t n = time(nullptr);
@@ -1821,6 +1959,10 @@ void loop() {
       gameDraw(now);
     } else if (uiPage != UI_FACE) {
       uiDraw(now);
+    } else if (cardUntil > now) {
+      canvas->fillScreen(0);
+      drawPushCard(now);
+      lastAct = now;
     } else if (clockStyle >= 3 && (clockUntil > now || ringing) && qrUntil <= now && !breatheOn && statsUntil <= now && briefUntil <= now && weatherUntil <= now) {
       canvas->fillScreen(0);
       drawFullClock(now);

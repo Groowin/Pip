@@ -17,7 +17,7 @@ uint8_t volBeforeMute = 55;
 
 // ---------- беттер ----------
 void uiCloseOverlays() {
-  qrUntil = statsUntil = weatherUntil = clockUntil = briefUntil = 0;
+  qrUntil = statsUntil = weatherUntil = clockUntil = briefUntil = cardUntil = 0;
   breatheOn = false;
 }
 void uiOpen(UiPage p, uint32_t now) {
@@ -311,7 +311,7 @@ void onSwipe(uint32_t now, int dir) {
   if (ringing) { stopRing(now); return; }
   if (gameOn) { if (gend - now <= 19200UL) gameEnd(now); return; }   // сырғытып та шығуға болады
   if (uiPage == UI_FACE) {
-    if (qrUntil > now || statsUntil > now || weatherUntil > now || breatheOn) { uiCloseOverlays(); return; }
+    if (qrUntil > now || statsUntil > now || weatherUntil > now || cardUntil > now || breatheOn) { uiCloseOverlays(); return; }
     openByDir(dir, now);
     return;
   }

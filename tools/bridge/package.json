@@ -1,0 +1,16 @@
+{
+  "name": "pip-bridge",
+  "version": "0.1.0",
+  "description": "Pip API көпірі: ноутбуктен Pip-ке карточка/toast/mood жіберу (USB) + MCP сервер",
+  "type": "module",
+  "bin": { "pip": "./pip.js", "pip-mcp": "./mcp.js" },
+  "scripts": { "test": "node test.js" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "serialport": "^13.0.0",
+    "zod": "^3.25.76"
+  },
+  "optionalDependencies": {
+    "@abandonware/noble": "^1.9.2-26"
+  }
+}
