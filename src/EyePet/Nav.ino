@@ -74,7 +74,7 @@ void uiFill(UiCtx &u, uint32_t now) {
   u.ver = FW_VERSION;
   u.ax = acc.x; u.ay = acc.y; u.az = acc.z; u.tsxp = tiltXs > 0; u.tsyp = tiltYs > 0;
   u.wsSt = wsOn ? wsState : (wsState == 2 ? 3 : 0); u.wifiSt = wifiState; strlcpy(u.wsPin, wsPin, sizeof(u.wsPin));
-  u.onbStep = onbStep; u.dnd = dndMode; u.rstWhy = rstWhy; u.safe = safeMode; u.resetArm = now < resetArmUntil;
+  u.onbStep = onbStep; u.dnd = dndMode; u.rstWhy = rstWhy; u.safe = safeMode; u.resetArm = now < resetArmUntil; u.powerArm = now < powerArmUntil;
   u.fwBuild = FW_BUILD; u.newBuild = otaNewBuild; u.otaPct = otaPct; u.otaErr = otaErr;
   u.otaSt = otaState == OTA_IDLE ? 0 : (otaState == OTA_CHECK ? 1 : (otaState == OTA_UPTODATE ? 2 : (otaState == OTA_AVAIL ? 3 : (otaState == OTA_DOWN ? 4 : (otaState == OTA_DONE ? 5 : 6)))));
   u.tmrOn = tmrEndAt != 0;
@@ -207,6 +207,11 @@ void menuTap(uint32_t now, int cx, int cy) {
     if (a == UA_TSX) { tiltXs = -tiltXs; prefs.putUChar("tsx", tiltXs > 0 ? 1 : 0); }
     else { tiltYs = -tiltYs; prefs.putUChar("tsy", tiltYs > 0 ? 1 : 0); }
     soundPlay(SND_TAP);
+    return;
+  }
+  if (a == UA_POWER) {
+    soundPlay(SND_TAP);
+    if (now < powerArmUntil) powerOff(); else powerArmUntil = now + 4000;
     return;
   }
   if (a == UA_RESET) {

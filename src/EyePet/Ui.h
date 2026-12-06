@@ -33,7 +33,7 @@ enum {
   UA_TSX = 97, UA_TSY = 98,
   UA_CALC0 = 100,    // 100..118: калькулятор пернелері
   UA_SW_GO = 120, UA_SW_RST = 121,
-  UA_AL_HU = 122, UA_AL_HD = 123, UA_AL_MU = 124, UA_AL_MD = 125, UA_AL_TG = 126
+  UA_AL_HU = 122, UA_AL_HD = 123, UA_AL_MU = 124, UA_AL_MD = 125, UA_AL_TG = 126, UA_POWER = 127
 };
 
 enum { APP_TORCH, APP_CALC, APP_STEPS, APP_ALARM, APP_SW, APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SENSOR, APP_SETTINGS, APP_WIFI, APP_UPDATE, APP_N };
@@ -76,7 +76,7 @@ struct UiCtx {
   bool tmrOn = false, pomoOn = false;
   float ax = 0, ay = 0, az = 1; bool tsxp = true, tsyp = true;
   uint8_t wsSt = 0, wifiSt = 0; char wsPin[12] = "";
-  uint8_t onbStep = 0, dnd = 0, rstWhy = 0; bool safe = false, resetArm = false;
+  uint8_t onbStep = 0, dnd = 0, rstWhy = 0; bool safe = false, resetArm = false, powerArm = false;
   uint32_t nowMs = 0; uint32_t steps = 0; bool alOn = false; uint8_t alH = 7, alM = 0; uint8_t otaSt = 0, otaPct = 0; int fwBuild = 0, newBuild = 0; const char *otaErr = "";
 };
 
@@ -94,7 +94,7 @@ static inline void uiGrid(int pageTop, int tileH, int i, int *x, int *y, int *w,
 #define UI_PICK_TOP 44
 #define UI_PICK_H 74
 #define UI_ROW_TOP 34
-#define UI_ROW_H 40
+#define UI_ROW_H 34
 #define UI_SLIDER_Y 240
 #define UI_SLIDER_X0 56
 #define UI_SLIDER_X1 250
@@ -414,27 +414,28 @@ template <class G> static inline void uiDrawToday(G *g, const UiCtx &u) {
 // ---- Баптаулар ----
 template <class G> static inline void uiDrawSettings(G *g, const UiCtx &u) {
   uiTitle(g, u, "Баптау");
-  static const char *const lab[6] = {"Түс стилі", "Сағат", "Аксессуар", "Экран сөну", "Түнгі сағат", "Мазаламау"};
+  static const char *const lab[7] = {"Түс стилі", "Сағат", "Аксессуар", "Экран сөну", "Түнгі сағат", "Мазаламау", "Өшіру"};
   static const char *const dndT[3] = {"Авто", "Өшірулі", "Қосулы"};
-  const char *val[6] = {"", UI_CLK[u.clk % 8], UI_ACC[u.acc % 7], UI_SOFF_TXT[uiSoffIdx(u.soff)], UI_AOD[u.aod % 3], dndT[u.dnd % 3]};
-  for (int i = 0; i < 6; i++) {
+  const char *val[7] = {"", UI_CLK[u.clk % 8], UI_ACC[u.acc % 7], UI_SOFF_TXT[uiSoffIdx(u.soff)], UI_AOD[u.aod % 3], dndT[u.dnd % 3], u.powerArm ? "Растау үшін бас" : ""};
+  for (int i = 0; i < 7; i++) {
     int y = UI_ROW_TOP + i * UI_ROW_H;
     if (i) g->drawFastHLine(18, y - 1, UI_W - 36, dim565(u.c, 0.15f));
-    kzDraw(g, KZ_M, 20, y + 8, lab[i], dim565(u.c, 0.85f), KZ_LEFT);
+    kzDraw(g, KZ_M, 20, y + 1, lab[i], i == 6 ? UI_ORANGE : dim565(u.c, 0.85f), KZ_LEFT);
     if (i == 0) {
       for (int k = 0; k < u.nTheme && k < 6; k++) {
         int cx = UI_W - 20 - (u.nTheme - 1 - k) * 22 - 8, cy = y + UI_ROW_H / 2 - 1;
         g->fillCircle(cx, cy, 8, u.theme[k]);
         if (k == u.themeIdx) { for (int r = 12; r <= 13; r++) g->drawCircle(cx, cy, r, u.theme[k]); }
       }
+    } else if (i == 6) {
+      kzDraw(g, KZ_S, UI_W - 20, y + 9, val[i], UI_ORANGE, KZ_RIGHT);
     } else {
-      kzDraw(g, KZ_S, UI_W - 40, y + 13, val[i], dim565(u.c, 0.6f), KZ_RIGHT);
-      uiChevron(g, UI_W - 28, y + 14, dim565(u.c, 0.4f));
+      kzDraw(g, KZ_S, UI_W - 40, y + 9, val[i], dim565(u.c, 0.6f), KZ_RIGHT);
+      uiChevron(g, UI_W - 28, y + 10, dim565(u.c, 0.4f));
     }
   }
 }
 
-// ---- Жүйе (қате болса анық көрінеді) ----
 template <class G> static inline void uiDrawSystem(G *g, const UiCtx &u) {
   uiTitle(g, u, "Жүйе");
   struct Row { const char *l; bool ok; char v[24]; } r[12];
@@ -657,7 +658,7 @@ static inline int uiHit(int page, const UiCtx &u, int x, int y, int *val) {
       if (in(204, 104, 88, 80)) return UA_T_LV;
       break;
     case UI_SETTINGS:
-      for (int i = 0; i < 6; i++) {
+      for (int i = 0; i < 7; i++) {
         int ry = UI_ROW_TOP + i * UI_ROW_H;
         if (!in(0, ry, UI_W, UI_ROW_H)) continue;
         if (i == 0) {
@@ -667,7 +668,7 @@ static inline int uiHit(int page, const UiCtx &u, int x, int y, int *val) {
           }
           return UA_NONE;
         }
-        return UA_S0 + i;
+        return i == 6 ? UA_POWER : UA_S0 + i;
       }
       break;
     case UI_UPDATE:

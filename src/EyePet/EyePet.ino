@@ -55,7 +55,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.18.0-dev"
+#define FW_VERSION  "2.19.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -142,7 +142,7 @@ uint8_t dndMode = 0;               // Мазаламау: 0 авто (22-07), 1 
 int onbStep = 0;                   // бірінші қосылу шебері
 uint8_t rstWhy = 0;                // 0 қуат, 1 жүйелік, 2 қате, 3 кернеу
 bool safeMode = false;             // қатарынан қате болса: ауыр функциялар өшеді
-uint32_t resetArmUntil = 0;
+uint32_t resetArmUntil = 0, powerArmUntil = 0;
 bool torchOn = false;              // фонарь
 uint8_t torchMode = 0;             // 0 ақ, 1 жылы, 2 қызыл, 3 SOS
 uint32_t torchStartAt = 0;
@@ -1635,6 +1635,35 @@ void briefCheck(uint32_t now) {
   briefUntil = now + 9000;
   soundPlay(SND_UP);
 }
+// ---------- BOOT батырмасы: қысқа = сағат (қайта бассаң жабылады), ұзақ = экранды өшіру ----------
+void powerOff() {
+  screenSleep();
+  delay(120);
+  power.shutdown();                                    // батареямен жұмыс істесе, толық өшеді (PWR батырмасымен қосылады)
+  delay(500);
+  esp_sleep_enable_ext0_wakeup(GPIO_NUM_0, 0);         // USB қосулы болса: терең ұйқы, BOOT батырмасымен оянады
+  esp_deep_sleep_start();
+}
+void buttonTick(uint32_t now) {
+  static bool init = false, down = false, longDone = false;
+  static uint32_t t0 = 0;
+  if (!init) { pinMode(0, INPUT_PULLUP); init = true; }
+  bool p = digitalRead(0) == LOW;
+  if (p && !down) { down = true; longDone = false; t0 = now; }
+  else if (p && down && !longDone && now - t0 >= 1500) {          // ұзақ: экранды өшіру
+    longDone = true;
+    if (screenOn || aodOn) { clockUntil = 0; screenSleep(); } else screenWake(now);
+  } else if (!p && down) {
+    down = false;
+    if (longDone || now - t0 < 40) return;                        // дірілді сүзу
+    lastAct = now;
+    if (!screenOn || aodOn) { screenWake(now); clockUntil = now + 5000; soundPlay(SND_TAP); return; }
+    if (uiPage != UI_FACE) { uiClose(now); return; }
+    if (clockUntil > now) clockUntil = 0; else clockUntil = now + 5000;   // бет сағатты көрсетеді / жасырады
+    soundPlay(SND_TAP);
+  }
+}
+
 void loop() {
   uint32_t now = millis();
   esp_task_wdt_reset();
@@ -1659,6 +1688,7 @@ void loop() {
   }
 
   gestUpdate(now);                               // басу, свайп, ұзақ басу (Nav.ino)
+  buttonTick(now);
   uiTimeout(now);
   readImu(now);
   readBattery(now);
