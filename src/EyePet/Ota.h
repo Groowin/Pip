@@ -84,12 +84,12 @@ static void otaInstallTask(void *) {
 }
 
 static void otaCheck(uint32_t now) {
-  if (otaBusy || otaState == OTA_DOWN || wsOn || wifiState == 1) return;
+  if (otaBusy || otaState == OTA_DOWN || wsOn || wifiState == 1 || ntfyBusy) return;
   otaBusy = true; otaState = OTA_CHECK; otaErr[0] = 0;
   if (xTaskCreate(otaCheckTask, "otachk", 10240, NULL, 1, NULL) != pdPASS) { otaBusy = false; otaState = OTA_ERR; strlcpy(otaErr, "Жад жетпейді", sizeof(otaErr)); }
 }
 static void otaInstall(uint32_t now) {
-  if (otaBusy || otaState != OTA_AVAIL) return;
+  if (otaBusy || otaState != OTA_AVAIL || ntfyBusy) return;
   if (batPct >= 0 && batPct < 30 && !charging) { otaState = OTA_ERR; strlcpy(otaErr, "Заряд аз (30%+)", sizeof(otaErr)); return; }
   otaBusy = true; otaState = OTA_DOWN; otaPct = 0; otaErr[0] = 0;
   if (xTaskCreate(otaInstallTask, "otaup", 12288, NULL, 1, NULL) != pdPASS) { otaBusy = false; otaState = OTA_ERR; strlcpy(otaErr, "Жад жетпейді", sizeof(otaErr)); }

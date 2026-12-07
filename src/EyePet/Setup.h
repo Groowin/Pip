@@ -72,6 +72,7 @@ static void wsStop() {
 }
 
 static bool wsStart(uint32_t now) {
+  if (ntfyBusy) return false;                         // ntfy тексеруі Wi-Fi-ды қолданып тұр
   if (wsOn) return true;
   snprintf(wsPin, sizeof(wsPin), "%08lu", (unsigned long)(esp_random() % 100000000UL));
   WiFi.mode(WIFI_AP_STA);

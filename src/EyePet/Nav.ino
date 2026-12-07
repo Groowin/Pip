@@ -17,7 +17,7 @@ uint8_t volBeforeMute = 55;
 
 // ---------- беттер ----------
 void uiCloseOverlays() {
-  qrUntil = statsUntil = weatherUntil = clockUntil = briefUntil = cardUntil = 0;
+  qrUntil = statsUntil = weatherUntil = clockUntil = briefUntil = cardUntil = clockBrowseUntil = 0;
   breatheOn = false;
 }
 void uiOpen(UiPage p, uint32_t now) {
@@ -164,7 +164,7 @@ void menuTap(uint32_t now, int cx, int cy) {
     int app = a - UA_APP0;
     soundPlay(SND_TAP);
     switch (app) {
-      case APP_CLOCK: uiClose(now); clockUntil = now + 6000; break;
+      case APP_CLOCK: uiClose(now); peekUntil = 0; clockUntil = 0; clockBrowseUntil = now + 20000; clockSay(homeMode ? "Свайп: стиль" : "Ұстап тұр: басты бет", now); break;
       case APP_WEATHER: uiClose(now); weatherUntil = now + 6000; break;
       case APP_FOCUS: uiPage = UI_PICK_POMO; break;
       case APP_TIMER: uiPage = UI_PICK_TIMER; break;
@@ -311,6 +311,7 @@ void onSwipe(uint32_t now, int dir) {
   if (ringing) { stopRing(now); return; }
   if (gameOn) { if (gend - now <= 19200UL) gameEnd(now); return; }   // сырғытып та шығуға болады
   if (uiPage == UI_FACE) {
+    if (fullClockNow(now) && (dir == DIR_LEFT || dir == DIR_RIGHT)) { clockStep(dir == DIR_LEFT ? 1 : -1, now); return; }   // сағатта: свайп = келесі/алдыңғы стиль
     if (qrUntil > now || statsUntil > now || weatherUntil > now || cardUntil > now || breatheOn) { uiCloseOverlays(); return; }
     openByDir(dir, now);
     return;
@@ -413,6 +414,7 @@ void uiTransition(uint32_t now) {
   if (safeMode) return;                           // қауіпсіз режим: ауысусыз
   soundPlay(SND_SWIPE);
   size_t n = (size_t)CANVAS_W * CANVAS_H;
+  if (bigShown) { gfx->fillScreen(RGB565_BLACK); bigShown = false; memset(canvas->getFramebuffer(), 0, n * 2); }   // толық экран сағаттан ауысу: қара фоннан
   if (!trA) trA = (uint16_t *)heap_caps_malloc(n * 2, MALLOC_CAP_SPIRAM);
   if (!trB) trB = (uint16_t *)heap_caps_malloc(n * 2, MALLOC_CAP_SPIRAM);
   if (!trA || !trB) return;                       // жад жоқ: ауысусыз

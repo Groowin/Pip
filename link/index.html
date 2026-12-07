@@ -119,6 +119,13 @@
       </select>
     </div>
     <div class="row">
+      <label for="sHome">Басты бет:</label>
+      <select id="sHome" disabled>
+        <option value="0">Pip (көз)</option><option value="1">Сағат (толық экран)</option>
+      </select>
+    </div>
+    <p class="hint">Сағат басты бет болса, экран қосылғанда сағат тұрады, бетті бассаң Pip шығады. Сағатта оңға-солға сырғытсаң стиль ауысады. Сағатты ұстап тұрсаң басты бет ауысады. Қосымшалар: PWR батырмасын бас.</p>
+    <div class="row">
       <label for="sRem">Еске салғыш (су, қозғалыс):</label>
       <select id="sRem" disabled>
         <option value="1">қосулы</option><option value="0">өшірулі</option>
@@ -211,6 +218,20 @@
   </section>
 
   <section>
+    <h2>Хабарлама (ntfy)</h2>
+    <p class="hint">Pip Wi-Fi арқылы құпия арнаны тексеріп, келген хабарды экранға карточка етіп шығарады. Телефоннан, Telegram ботынан, компьютерден немесе сайттан жібере аласың. Арна атын ешкімге көрсетпе: оны білген адам Pip-ке жаза алады. Wi-Fi алдымен бапталған болуы керек.</p>
+    <div class="row">
+      <input id="ntfyTopic" type="text" placeholder="арна аты" spellcheck="false" autocomplete="off" />
+    </div>
+    <div class="row">
+      <button id="btnNtfyNew" disabled>Жаңа арна жасап қосу</button>
+      <button id="btnNtfyOn" disabled>Осы арнаны қосу</button>
+      <button id="btnNtfyOff" disabled>Өшіру</button>
+    </div>
+    <p class="hint" id="ntfyHow"></p>
+  </section>
+
+  <section>
     <h2>Хабарлама белгісі (сынақ)</h2>
     <div class="row">
       <button id="btnN3" disabled>3 хабарлама</button>
@@ -234,7 +255,7 @@ const RXC = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";   // телефон -> Pip
 const TXC = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";   // Pip -> телефон (notify)
 const $ = (id) => document.getElementById(id);
 const CTRL = ["btnTime","btnWx","btnFxOn","btnFxOff","btnBleOff","btnWifiOn","btnWifiOff","btnRadio",
-              "btnWifiSave","btnWifiSync","btnWifiForget","sOff","sAod","btnLife","btnTimer","btnTimerOff","btnAlarm","btnAlarmOff","btnBreathe","btnStop","sAcc","sClk","sRem","btnPomo","btnPomoOff","vol","sndSel","btnSnd","btnN3","btnN0","btnHello","btnDisc"];
+              "btnWifiSave","btnWifiSync","btnWifiForget","sOff","sAod","btnLife","btnTimer","btnTimerOff","btnAlarm","btnAlarmOff","btnBreathe","btnStop","sAcc","sClk","sRem","sHome","btnNtfyNew","btnNtfyOn","btnNtfyOff","btnPomo","btnPomoOff","vol","sndSel","btnSnd","btnN3","btnN0","btnHello","btnDisc"];
 let dev = null, rx = null, tx = null, queue = Promise.resolve(), inbuf = "";
 
 function log(msg, cls) {
@@ -279,7 +300,7 @@ function applyState(l) {
   const kv = {};
   l.slice(9).split(" ").forEach((p) => { const i = p.indexOf("="); if (i > 0) kv[p.slice(0, i)] = p.slice(i + 1); });
   const set = (id, v) => { const el = $(id); if (!el || v === undefined) return; if (el.options && ![...el.options].some((o) => o.value === String(v))) return; el.value = String(v); };
-  set("sClk", kv.clk); set("sRem", kv.rem); set("sAcc", kv.acc); set("sAod", kv.aod); set("sOff", kv.soff);
+  set("sClk", kv.clk); set("sRem", kv.rem); set("sHome", kv.home); set("sAcc", kv.acc); set("sAod", kv.aod); set("sOff", kv.soff);
   if (kv.vol !== undefined) { $("vol").value = kv.vol; $("volv").textContent = kv.vol; }
 }
 function handleReply(l) {
@@ -407,6 +428,16 @@ $("btnPomo").onclick = () => { const w = Math.max(1, Math.min(180, parseInt($("p
 $("btnPomoOff").onclick = () => send("pomo stop");
 $("sClk").onchange = () => send("set clock " + $("sClk").value);
 $("sRem").onchange = () => send("set remind " + $("sRem").value);
+$("sHome").onchange = () => send("set home " + $("sHome").value);
+function ntfyShow() {
+  const t = $("ntfyTopic").value.trim();
+  $("ntfyHow").textContent = t ? `Жіберу: curl -d "Сәлем" -H "Title: Сабақ" ntfy.sh/${t}   (не телефондағы ntfy қосымшасында осы арнаға жазыл)` : "";
+}
+function ntfyRandom() { const a = new Uint8Array(10); crypto.getRandomValues(a); return "pip-" + Array.from(a, (v) => "abcdefghijkmnpqrstuvwxyz23456789"[v % 32]).join(""); }
+$("btnNtfyNew").onclick = () => { const t = ntfyRandom(); $("ntfyTopic").value = t; store.set("ntfy", t); ntfyShow(); send("set ntfy " + t); };
+$("btnNtfyOn").onclick = () => { const t = $("ntfyTopic").value.trim(); store.set("ntfy", t); ntfyShow(); send("set ntfy " + t); };
+$("btnNtfyOff").onclick = () => { send("set ntfy off"); };
+$("ntfyTopic").addEventListener("input", ntfyShow);
 $("sAcc").onchange = () => send("acc " + $("sAcc").value);
 $("btnN3").onclick = () => send("notif 3");
 $("btnN0").onclick = () => send("notif 0");
@@ -483,6 +514,7 @@ $("pass").addEventListener("input", () => store.set("pass", $("pass").value));
 
 (function init() {
   try { $("city").value = localStorage.getItem("pip.city") || ""; } catch (e) {}
+  $("ntfyTopic").value = store.get("ntfy"); ntfyShow();
   $("vName").value = store.get("name"); $("vLink").value = store.get("qr"); $("ssid").value = store.get("ssid"); $("pass").value = store.get("pass");
   vRefresh();
   setUi(false, "Қосылмаған");
