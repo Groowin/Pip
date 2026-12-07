@@ -55,7 +55,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.23.0-dev"
+#define FW_VERSION  "2.24.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -108,6 +108,8 @@ SensorPCF85063 rtc;                 // аппараттық сағат: қуат
 bool rtcOk = false;
 float joy = 70;                     // көңіл-күй 0..100
 int batPct = -1;                    // -1 = белгісіз
+bool usbIn = false, usbPrev = false;     // USB қуаты қосулы (зарядтау тоқтаса да)
+uint8_t dockMode = 1;                    // мини дос: зарядта тұрғанда сағат көрсетіп тұрады (NVS "dock")
 bool charging = false, autoSad = false, autoLow = false, faceDown = false;
 uint32_t lastAct = 0, yawnAt = 0, lastShake = 0, lastImu = 0, lastBat = 0;
 uint16_t frameMs = 33;                  // бейімделгіш кадр аралығы (30 кадр/с, ауырласа 40-50)
@@ -1183,6 +1185,7 @@ void loadSettings() {
   focusTotal = prefs.getUInt("ftot", 0);
   clockStyle = prefs.getUChar("clk", 0) % 8;
   homeMode = prefs.getUChar("home", 0) % 2;
+  dockMode = prefs.getUChar("dock", 1) % 2;
   { String nt = prefs.getString("nft", ""); strlcpy(ntfyTopic, nt.c_str(), sizeof(ntfyTopic)); ntfySince = prefs.getUInt("nfs", 0); }
   tiltXs = prefs.getUChar("tsx", 1) ? 1.0f : -1.0f;
   tiltYs = prefs.getUChar("tsy", 1) ? 1.0f : -1.0f;
@@ -1295,9 +1298,9 @@ void pomoStart(int w, int b, uint32_t now) {
 }
 // Барлық баптауларды телефонға жібереді (Link беті осыдан синхрондалады). Меню арқылы өзгерткенде де шақырылады.
 void emitState() {
-  reply.printf("OK state clk=%d vol=%d aod=%d soff=%u acc=%d th=%d ble=%d wifi=%d wxfx=%d min=%d pomo=%d rem=%d home=%d",
+  reply.printf("OK state clk=%d vol=%d aod=%d soff=%u acc=%d th=%d ble=%d wifi=%d wxfx=%d min=%d pomo=%d rem=%d home=%d dock=%d",
                (int)clockStyle, (int)sndVol, (int)aodMode, (unsigned)screenOffS, (int)stA, themeIdx,
-               (int)bleEnabled, (int)wifiEnabled, (int)wxFx, (int)face.minimal, (int)pomoOn, (int)remindOn, (int)homeMode);
+               (int)bleEnabled, (int)wifiEnabled, (int)wxFx, (int)face.minimal, (int)pomoOn, (int)remindOn, (int)homeMode, (int)dockMode);
 }
 
 void handleLine(String line, uint32_t now) {
@@ -1494,7 +1497,7 @@ void handleLine(String line, uint32_t now) {
     else soundPlay(id);
     reply.printf("OK snd %d\n", id);
   } else if (line == "api") {
-    reply.printf("OK api 1 fw=%s caps=card,toast,mood,snd,timer,notif,remind,state,ntfy,home\n", FW_VERSION);
+    reply.printf("OK api 1 fw=%s caps=card,toast,mood,snd,timer,notif,remind,state,ntfy,home,dock\n", FW_VERSION);
   } else if (line.startsWith("toast ")) {
     String t = line.substring(6); t.trim();
     if (!t.length()) { reply.println("ERR toast"); return; }
@@ -1539,6 +1542,12 @@ void handleLine(String line, uint32_t now) {
     reply.println("OK set ntfy on");
   } else if (line == "ntfy") {
     reply.printf("OK ntfy on=%d busy=%d err=%d since=%u\n", (int)(ntfyTopic[0] != 0), (int)ntfyBusy, (int)ntfyErr, (unsigned)ntfySince);
+  } else if (line.startsWith("set dock ")) {
+    dockMode = line.substring(9).toInt() ? 1 : 0;
+    prefs.putUChar("dock", dockMode);
+    peekUntil = 0;
+    reply.printf("OK set dock %d\n", (int)dockMode);
+    emitState();
   } else if (line.startsWith("set home ")) {
     homeMode = line.substring(9).toInt() ? 1 : 0;
     prefs.putUChar("home", homeMode);
@@ -1719,7 +1728,7 @@ void onTouch(uint32_t now, int x, int y) {
   if (cardUntil > now) { cardUntil = 0; return; }
   if (qrUntil > now) { qrUntil = 0; return; }
   if (clockBrowseUntil > now) { clockBrowseUntil = 0; soundPlay(SND_TAP); return; }               // «Сағат» қолданбасынан шығу
-  if (homeMode == 1 && peekUntil <= now && fullClockNow(now)) {                                    // басты бет сағат: бассаң Pip шығады
+  if ((homeMode == 1 || dockActive()) && peekUntil <= now && fullClockNow(now)) {                                    // басты бет сағат: бассаң Pip шығады
     peekUntil = now + 12000; soundPlay(SND_TAP); face.setMood(M_HAPPY, 1500, now); return;
   }
   if (clockStyle >= 3 && clockUntil > now && !ringing) { clockUntil = 0; return; }
@@ -1742,7 +1751,7 @@ void motionGestures(uint32_t now, float mag) {
   static float hx[25], hy[25]; static uint8_t hi = 0, hn = 0;
   static uint32_t spinS = 0, fallS = 0, lastG = 0;
   hx[hi] = acc.x; hy[hi] = acc.y; hi = (hi + 1) % 25; if (hn < 25) hn++;
-  if (gameOn || faceDown || clockUntil > now || clockBrowseUntil > now || (homeMode == 1 && peekUntil <= now) || now - lastG < 3000 || face.getMood() != M_NORMAL) { spinS = 0; fallS = 0; return; }
+  if (gameOn || faceDown || clockUntil > now || clockBrowseUntil > now || ((homeMode == 1 || dockActive()) && peekUntil <= now) || now - lastG < 3000 || face.getMood() != M_NORMAL) { spinS = 0; fallS = 0; return; }
   // еркін құлау / лақтыру: ауырлық күші жоғалады
   if (mag < 0.35f) { if (!fallS) fallS = now; else if (now - fallS > 150) { fallS = 0; lastG = now; lastAct = now; soundPlay(SND_SHAKE); face.setMood(M_SCARED, 2000, now); return; } } else fallS = 0;
   // айналу: гироскоп (экран осі айналасында)
@@ -1816,6 +1825,9 @@ void readBattery(uint32_t now) {
   lastBat = now;
   if (power.isBatteryConnect()) batPct = power.getBatteryPercent();
   charging = power.isCharging();
+  usbIn = power.isVbusIn();
+  if (usbIn && !usbPrev && dockMode && timeSyncAt) { peekUntil = 0; screenWake(now); }   // зарядқа қойғанда экран оянып, сағат шығады
+  usbPrev = usbIn;
 }
 
 // ---------- мінез-құлық ----------
@@ -1824,7 +1836,7 @@ void brain(uint32_t now) {
   lastBrain = now;
   joy = max(0.0f, joy - JOY_DECAY_S * dt);
   if (faceDown && screenOn && now - faceDownAt > 3000) screenSleep();          // фокус: экран бетімен төмен болса сөнеді
-  else if (!faceDown && screenOn && !aodOn && screenOffS && !gameOn && qrUntil <= now && now - lastAct > screenOffS * 1000UL) {
+  else if (!faceDown && screenOn && !aodOn && screenOffS && !gameOn && !dockActive() && qrUntil <= now && now - lastAct > screenOffS * 1000UL) {
     if (aodWanted()) aodEnter(); else screenSleep();
   }
   if (aodOn && !aodWanted()) screenSleep();            // зарядтан ажыратылды немесе режим өшірілді
@@ -1862,6 +1874,7 @@ void brain(uint32_t now) {
   uint8_t want = (face.getMood() == M_SLEEPY) ? BRIGHT_SLEEP : BRIGHT_NORMAL;
   soundSetNight(isNight());
   { bool nt = nightColorOn && isNight() && !styleSet; if (nt != nightTintNow) { nightTintNow = nt; applyTheme(themeIdx); } }
+  if (dockActive() && now - lastAct > 30000) want = 40;      // дос режимі: 30 с белсенділіксіз - күңгірт (AMOLED күймеуі, түнде көз қарықпайды)
   if (isNight()) want = want / 2 < 8 ? 8 : want / 2;      // түнде жұмсақ
   if (screenOn && !aodOn && want != curBright) { curBright = want; gfx->setBrightness(curBright); }
 }
@@ -1869,8 +1882,8 @@ void brain(uint32_t now) {
 // ---------- іске қосу ----------
 
 // Толық экранды сағат беттері (3 механика, 4 деректер, 5 көз, 6 доға, 7 нүкте)
-void drawFullClockOn(Arduino_Canvas *g, int W, int H, float sc, uint8_t style, uint32_t now) {
-  if (style == 3) { drawMechOn(g, W / 2, H / 2 + (sc > 1.3f ? 0 : 2), (int)lroundf(138 * sc), now); return; }
+void drawFullClockOn(Arduino_Canvas *g, int W, int H, float sc, uint8_t style, uint32_t now, int ox, int oy) {
+  if (style == 3) { drawMechOn(g, W / 2 + ox, H / 2 + oy + (sc > 1.3f ? 0 : 2), (int)lroundf(138 * sc), now); return; }
   static int lastSec = -1;
   static uint32_t secMs = 0;
   time_t n = time(nullptr);
@@ -1881,13 +1894,13 @@ void drawFullClockOn(Arduino_Canvas *g, int W, int H, float sc, uint8_t style, u
   uint32_t today = todayNum();
   ClockData d = {t.tm_hour, t.tm_min, t.tm_sec, frac, batPct, charging, stepsToday, 6000, today ? (int)dayGet(dayLog, today, 0) : 0, 60};
   d.sc = sc;
-  int cx = W / 2, cy = H / 2 + (sc > 1.3f ? 0 : 2);
+  int cx = W / 2 + ox, cy = H / 2 + oy + (sc > 1.3f ? 0 : 2);
   if (style == 4) clockData(g, cx, cy, d, face.colAcc, UI_WHITE, UI_ORANGE);
   else if (style == 5) clockEyes(g, cx, cy, d, face.colAcc, UI_WHITE, UI_ORANGE);
   else if (style == 6) clockArcs(g, cx, cy, d, face.colAcc, UI_WHITE, UI_ORANGE);
   else clockDots(g, cx, cy, d, face.colAcc, UI_WHITE, UI_ORANGE);
 }
-void drawFullClock(uint32_t now) { drawFullClockOn(canvas, CANVAS_W, CANVAS_H, 1.0f, clockStyle, now); }
+void drawFullClock(uint32_t now) { drawFullClockOn(canvas, CANVAS_W, CANVAS_H, 1.0f, clockStyle, now, 0, 0); }
 
 // ---------- толық экранды сағат (466x466) ----------
 Arduino_Canvas *bigCanvas = nullptr;
@@ -1900,20 +1913,32 @@ bool bigEnsure() {
   bigCanvas = c;
   return true;
 }
+bool dockActive() { return dockMode && usbIn && timeSyncAt && !gameOn; }
 uint8_t fullStyle() { return clockStyle >= 3 ? clockStyle : 4; }     // 0..2 - Pip бетіндегі кішкентай сандар; толық экранға 4 алынады
 bool fullClockNow(uint32_t now) {
   if (qrUntil > now || breatheOn || statsUntil > now || briefUntil > now || weatherUntil > now || cardUntil > now || gameOn || torchOn) return false;
   if (clockBrowseUntil > now) return true;
-  if (homeMode == 1 && peekUntil <= now) return true;
+  if ((homeMode == 1 || dockActive()) && peekUntil <= now) return true;
   return clockStyle >= 3 && (clockUntil > now || ringing);
 }
 void clockSay(const char *t, uint32_t now) { u8cpy(clockMsg, t, sizeof(clockMsg)); clockMsgUntil = now + 2500; }
 // Сағатты толық экранға салады (жад жетпесе - ескі кіші канвасқа). Қайтарады: true = bigCanvas-қа салынды (оны flush ету керек)
 bool drawClockView(uint32_t now) {
   uint8_t st = fullStyle();
-  if (!bigEnsure()) { canvas->fillScreen(0); drawFullClockOn(canvas, CANVAS_W, CANVAS_H, 1.0f, st, now); return false; }
+  if (!bigEnsure()) { canvas->fillScreen(0); drawFullClockOn(canvas, CANVAS_W, CANVAS_H, 1.0f, st, now, 0, 0); return false; }
   bigCanvas->fillScreen(0);
-  drawFullClockOn(bigCanvas, 466, 466, 1.6f, st, now);
+  int ox = 0, oy = 0;
+  if (dockActive()) {                                                      // экран күймеуі үшін сағат әр минутта 1-3 пиксельге жылжиды
+    time_t tn = time(nullptr); struct tm tt; localtime_r(&tn, &tt);
+    ox = ((tt.tm_min * 5) % 7) - 3; oy = ((tt.tm_min * 3) % 7) - 3;
+  }
+  drawFullClockOn(bigCanvas, 466, 466, 1.6f, st, now, ox, oy);
+  if (usbIn && clockMsgUntil <= now) {                                     // зарядтау күйі
+    char cb[24];
+    if (charging) snprintf(cb, sizeof(cb), "Зарядта %d%%", batPct < 0 ? 0 : batPct);
+    else snprintf(cb, sizeof(cb), batPct >= 95 ? "Зарядталды" : "Қуат қосулы");
+    kzDraw(bigCanvas, KZ_S, 233, 396, cb, charging ? CF_RGB(141, 255, 194) : dim565(face.colAcc, 0.7f), KZ_CENTER);
+  }
   if (clockMsgUntil > now) kzDraw(bigCanvas, KZ_S, 233, 388, clockMsg, dim565(face.colAcc, 0.8f), KZ_CENTER);
   if (toastUntil > now) kzDraw(bigCanvas, KZ_M, 233, 70, toastTxt, UI_ORANGE, KZ_CENTER);                    // еске салғыш/хабар сағатта да көрінеді
   if (notifN) {                                                                                           // хабарлама белгісі
@@ -2119,7 +2144,7 @@ void bootSingle(uint32_t now) {
   if (torchOn) { torchStop(now); return; }
   if (!screenOn || aodOn) { screenWake(now); clockUntil = now + 5000; soundPlay(SND_TAP); return; }
   if (uiPage != UI_FACE) { uiClose(now); return; }
-  if (homeMode == 1) { peekUntil = peekUntil > now ? 0 : now + 12000; clockBrowseUntil = 0; }   // басты бет сағат: Pip ↔ сағат
+  if (homeMode == 1 || dockActive()) { peekUntil = peekUntil > now ? 0 : now + 12000; clockBrowseUntil = 0; }   // басты бет сағат: Pip ↔ сағат
   else if (clockUntil > now) clockUntil = 0; else clockUntil = now + 5000;                     // бет сағатты көрсетеді / жасырады
   soundPlay(SND_TAP);
 }
