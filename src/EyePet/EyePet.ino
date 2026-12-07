@@ -56,7 +56,6 @@
 // ==============================================
 
 #define FW_VERSION  "2.23.0-dev"
-struct Clicks { uint8_t n = 0; uint32_t at = 0; };   // батырма басу санағышы (buttonTick)
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -709,6 +708,7 @@ bool moodByName(const String &n, Mood &m) {
 // ---------- ntfy.sh push: Wi-Fi арқылы хабарлама (карточка) ----------
 // Pip құпия арнаны (topic) мезгіл-мезгіл тексеріп, жаңа хабарларды карточка етіп шығарады.
 // Жіберу: curl -d "мәтін" -H "Title: тақырып" ntfy.sh/<арна>  (немесе телефондағы ntfy қосымшасы)
+extern bool screenOn;
 char ntfyTopic[72] = "";
 uint32_t ntfyNextAt = 0, ntfySince = 0, ntfyLastOk = 0;
 volatile uint8_t ntfyQn = 0;
@@ -2097,9 +2097,9 @@ void powerOff() {
 }
 // Батырмалар. BOOT (GPIO0): 1 басу = сағат, 2 басу = Pip-ті сипау, ұстау = экранды өшіру/қосу.
 // PWR (AXP2101): 1 басу = қосымшалар, 2 басу = фонарь, ұзақ ұстау (~6 с) = аппараттық өшіру (өзгертілмеген).
-void clickFeed(Clicks &c, uint32_t now) { c.n++; c.at = now; }
-uint8_t clickTake(Clicks &c, uint32_t now) {       // 300 мс ішінде келесі басу болмаса, басу санын қайтарады
-  if (c.n && now - c.at >= 300) { uint8_t k = c.n; c.n = 0; return k; }
+void clickFeed(uint8_t &cn, uint32_t &cat, uint32_t now) { cn++; cat = now; }
+uint8_t clickTake(uint8_t &cn, uint32_t cat, uint32_t now) {       // 300 мс ішінде келесі басу болмаса, басу санын қайтарады
+  if (cn && now - cat >= 300) { uint8_t k = cn; cn = 0; return k; }
   return 0;
 }
 bool faceIdle(uint32_t now) { (void)now; return screenOn && !aodOn && uiPage == UI_FACE && !torchOn && !gameOn && !ringing; }
@@ -2144,7 +2144,8 @@ void pwrDouble(uint32_t now) {
 void buttonTick(uint32_t now) {
   static bool init = false, down = false, longDone = false;
   static uint32_t t0 = 0, pwrPoll = 0;
-  static Clicks bc, pc;
+  static uint8_t bcn = 0, pcn = 0;
+  static uint32_t bcAt = 0, pcAt = 0;
   if (!init) {
     pinMode(0, INPUT_PULLUP);
     if (pmuOk) { power.clearIrqStatus(); power.enableIRQ(XPOWERS_AXP2101_PKEY_SHORT_IRQ); }
@@ -2155,16 +2156,16 @@ void buttonTick(uint32_t now) {
   if (p && !down) { down = true; longDone = false; t0 = now; }
   else if (p && down && !longDone && now - t0 >= 1500) {          // ұзақ: экранды өшіру
     longDone = true;
-    bc.n = 0;
+    bcn = 0;
     if (screenOn || aodOn) { clockUntil = 0; screenSleep(); } else screenWake(now);
   } else if (!p && down) {
     down = false;
     if (!longDone && now - t0 >= 40) {                            // дірілді сүзу
       lastAct = now;
-      if (faceIdle(now)) clickFeed(bc, now); else { bc.n = 0; bootSingle(now); }
+      if (faceIdle(now)) clickFeed(bcn, bcAt, now); else { bcn = 0; bootSingle(now); }
     }
   }
-  uint8_t k = clickTake(bc, now);
+  uint8_t k = clickTake(bcn, bcAt, now);
   if (k == 1) bootSingle(now); else if (k >= 2) petPip(now);
   // PWR (AXP2101 қысқа басу үзілісі)
   if (pmuOk && now - pwrPoll >= 40) {
@@ -2172,9 +2173,9 @@ void buttonTick(uint32_t now) {
     power.getIrqStatus();
     bool sp = power.isPekeyShortPressIrq();
     power.clearIrqStatus();
-    if (sp) { lastAct = now; if (faceIdle(now)) clickFeed(pc, now); else { pc.n = 0; pwrSingle(now); } }
+    if (sp) { lastAct = now; if (faceIdle(now)) clickFeed(pcn, pcAt, now); else { pcn = 0; pwrSingle(now); } }
   }
-  k = clickTake(pc, now);
+  k = clickTake(pcn, pcAt, now);
   if (k == 1) pwrSingle(now); else if (k >= 2) pwrDouble(now);
 }
 
