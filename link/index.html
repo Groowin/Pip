@@ -267,6 +267,7 @@
   <section>
     <h2>Шақыру: Google және «Эдит»</h2>
     <p class="hint"><b>Google.</b> «Қосу» басқан соң Pip қайта қосылады. Телефонның Bluetooth баптауында «EyePet» құрылғысымен жұптас. Содан кейін BOOT ×3 немесе Pip-тегі «Google» қолданбасы телефонда көмекшіні ашады. Тек Android.</p>
+    <p class="hint" id="pkState">Телефон пернесі: күй белгісіз</p>
     <div class="row">
       <button id="btnPkOn" disabled>Телефон пернесін қосу</button>
       <button id="btnPkOff" disabled>Өшіру</button>
@@ -389,6 +390,7 @@ function applyState(l) {
   l.slice(9).split(" ").forEach((p) => { const i = p.indexOf("="); if (i > 0) kv[p.slice(0, i)] = p.slice(i + 1); });
   const set = (id, v) => { const el = $(id); if (!el || v === undefined) return; if (el.options && ![...el.options].some((o) => o.value === String(v))) return; el.value = String(v); };
   set("sClk", kv.clk); set("sRem", kv.rem); set("sHome", kv.home); set("sDock", kv.dock); set("sRates", kv.rts); set("sAcc", kv.acc); set("sAod", kv.aod); set("sOff", kv.soff);
+  if (kv.hid !== undefined) $("pkState").textContent = kv.hid === "1" ? "Телефон пернесі: жұптасқан, Google дайын ✓" : "Телефон пернесі: жұптасқан жоқ (Bluetooth баптауынан «EyePet» жұптас)";
   if (kv.vol !== undefined) { $("vol").value = kv.vol; $("volv").textContent = kv.vol; }
 }
 function handleReply(l) {

@@ -56,7 +56,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.32.0-dev"
+#define FW_VERSION  "2.32.1-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -1965,9 +1965,9 @@ void pomoStart(int w, int b, uint32_t now) {
 }
 // Барлық баптауларды телефонға жібереді (Link беті осыдан синхрондалады). Меню арқылы өзгерткенде де шақырылады.
 void emitState() {
-  reply.printf("OK state clk=%d vol=%d aod=%d soff=%u acc=%d th=%d ble=%d wifi=%d wxfx=%d min=%d pomo=%d rem=%d home=%d dock=%d rts=%d ics=%d",
+  reply.printf("OK state clk=%d vol=%d aod=%d soff=%u acc=%d th=%d ble=%d wifi=%d wxfx=%d min=%d pomo=%d rem=%d home=%d dock=%d rts=%d ics=%d hid=%d",
                (int)clockStyle, (int)sndVol, (int)aodMode, (unsigned)screenOffS, (int)stA, themeIdx,
-               (int)bleEnabled, (int)wifiEnabled, (int)wxFx, (int)face.minimal, (int)pomoOn, (int)remindOn, (int)homeMode, (int)dockMode, (int)ratesOn, (int)(icsUrl[0] != 0));
+               (int)bleEnabled, (int)wifiEnabled, (int)wxFx, (int)face.minimal, (int)pomoOn, (int)remindOn, (int)homeMode, (int)dockMode, (int)ratesOn, (int)(icsUrl[0] != 0), (int)phoneLink.hidReady());
 }
 
 void handleLine(String line, uint32_t now) {
@@ -3021,6 +3021,8 @@ void loop() {
   gestUpdate(now);                               // басу, свайп, ұзақ басу (Nav.ino)
   buttonTick(now);
   voiceTick(now);
+  { static bool hidWas = false; bool hr = phoneLink.hidReady();                 // телефон пернетақта ретінде қосылғанда/ажыраған кезде хабарлаймыз
+    if (hr != hidWas) { hidWas = hr; if (hr) showToast("Google дайын", now); emitState(); } }
   uiTimeout(now);
   readImu(now);
   readBattery(now);
