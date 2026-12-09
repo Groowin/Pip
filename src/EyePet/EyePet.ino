@@ -56,7 +56,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.29.0-dev"
+#define FW_VERSION  "2.29.1-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -918,6 +918,7 @@ int8_t vcPending = -1;                  // фондық тыңдау тоқта�
 int16_t wkTpl[WK_TPL][WK_MAXF * WK_NC];
 uint8_t wkLen[WK_TPL], wkN = 0, wkMode = 0;       // wkMode: 0 өшірулі, 1 тек зарядта, 2 әрдайым
 float wkThr = 0, wkScale = 1.0f;
+#define WK_SLACK 1.35f                  // тірі сөйлеу жаттықтыру жазбасынан әрдайым алысырақ: шекке қор
 volatile bool wkHit = false;
 volatile uint8_t wkEnrollGot = 0, wkEnrollBad = 0;
 volatile uint32_t wkEvalN = 0;
@@ -1362,7 +1363,7 @@ void voiceRecTask(void *) {
             float m = 1e9f;
             for (int t = 0; t < wkN; t++) { float d = wkDtw(fv, nfr, wkTpl[t], wkLen[t]); if (d < m) m = d; }
             wkLastD = m; wkEvalN++;
-            if (m < wkThr * wkScale) { wkHit = true; break; }
+            if (m < wkThr * wkScale * WK_SLACK) { wkHit = true; break; }
           }
         } else {
           if (nfr > 0 && wkEnrollGot < WK_TPL) { memcpy(wkTpl[wkEnrollGot], fv, (size_t)nfr * WK_NC * 2); wkLen[wkEnrollGot] = (uint8_t)nfr; wkEnrollGot++; }
@@ -1529,7 +1530,7 @@ void wakeFinishEnroll(uint32_t now) {
   ok &= prefs.putBytes("wkl", wkLen, n) > 0;
   prefs.putUChar("wkn", ok ? n : 0); prefs.putFloat("wkt", wkThr);
   wkN = ok ? n : 0;
-  if (wkMode == 0 && ok) { wkMode = 1; prefs.putUChar("wkm", 1); }
+  if (wkMode == 0 && ok) { wkMode = 2; prefs.putUChar("wkm", 2); }   // бірден жұмыс істесін: әрдайым тыңдайды (зарядта ғана — Эдит қолданбасынан)
   char b[48]; snprintf(b, sizeof(b), ok ? "Сөз үйренілді (%d үлгі)" : "Жадқа сақталмады", n);
   showToast(b, now);
   face.setMood(ok ? M_HAPPY : M_SAD, 3000, now);
@@ -1548,7 +1549,7 @@ void voiceTick(uint32_t now) {
   if (vcState == 1) {
     if (vcMode == 4) {
       if (!(wkMode && wkN && (wkMode == 2 || charging || usbIn)) || gameOn || ringing) vcStop = true;
-      if (wkDebug && wkEvalN != vcDbgSeen) { vcDbgSeen = wkEvalN; reply.printf("EVT wake d=%.2f thr=%.2f n=%d\n", wkLastD, wkThr * wkScale, (int)wkN); }
+      if (wkDebug && wkEvalN != vcDbgSeen) { vcDbgSeen = wkEvalN; reply.printf("EVT wake d=%.2f thr=%.2f n=%d\n", wkLastD, wkThr * wkScale * WK_SLACK, (int)wkN); }
     } else if (vcMode == 5) {
       lastAct = now;
       if (wkEnrollGot != vcEnrollSeen) { vcEnrollSeen = wkEnrollGot; soundPlay(SND_TAP); }
@@ -2229,7 +2230,7 @@ void handleLine(String line, uint32_t now) {
     ESP.restart();
   } else if (line == "phone") {
     bool ok = phoneLink.voiceKey();
-    reply.printf("OK phone key=%d conns=%d hid=%d\n", (int)ok, (int)phoneLink.conns, (int)pkeyOn);
+    reply.printf("OK phone key=%d conns=%d notify=%d hid=%d\n", (int)ok, (int)phoneLink.conns, (int)phoneLink.hidReady(), (int)pkeyOn);
   } else if (line == "wake") {
     reply.printf("OK wake mode=%d n=%d thr=%.2f scale=%.2f last=%.2f debug=%d busy=%d\n", (int)wkMode, (int)wkN, wkThr, wkScale, wkLastD, (int)wkDebug, (int)vcState);
   } else if (line == "wake enroll") {

@@ -37,11 +37,17 @@ class Link : public BLEServerCallbacks, public BLECharacteristicCallbacks {
   bool active() { return connected && (millis() - lastRxAt < 120000UL); }
   bool advNeeded() { return up && conns < (hidWanted ? 2 : 1); }
   // Телефонға «Дауыс командасы» пернесін басып-жіберу
-  bool voiceKey() {
+  // Телефон HID-қа жазылған ба (Link беті ғана қосылса, HID перне телефонға жетпейді)
+  bool hidReady() {
     if (!hidInput || conns == 0) return false;
+    BLE2902 *d = (BLE2902 *)hidInput->getDescriptorByUUID(BLEUUID((uint16_t)0x2902));
+    return d && d->getNotifications();
+  }
+  bool voiceKey() {
+    if (!hidReady()) return false;
     uint8_t on[2] = {0xCF, 0x00}, off[2] = {0x00, 0x00};
     hidInput->setValue(on, 2); hidInput->notify();
-    delay(90);
+    delay(120);
     hidInput->setValue(off, 2); hidInput->notify();
     return true;
   }
@@ -69,6 +75,9 @@ class Link : public BLEServerCallbacks, public BLECharacteristicCallbacks {
         hid->hidInfo(0x00, 0x01);
         BLESecurity *sec = new BLESecurity();
         sec->setAuthenticationMode(ESP_LE_AUTH_BOND);
+        sec->setCapability(ESP_IO_CAP_NONE);                                   // «Just Works»: Android PIN сұрамай жұптасады
+        sec->setInitEncryptionKey(ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK);
+        sec->setRespEncryptionKey(ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK);
         hid->reportMap((uint8_t *)LINK_HID_MAP, sizeof(LINK_HID_MAP));
         hid->startServices();
         hid->setBatteryLevel(100);
@@ -125,7 +134,10 @@ class Link : public BLEServerCallbacks, public BLECharacteristicCallbacks {
   void onDisconnect(BLEServer *) override {
     if (conns) conns--;
     connected = conns > 0;
-    if (!connected) { acc = ""; drop = false; }
+    if (!connected) {
+      acc = ""; drop = false;
+      if (hidInput) { BLE2902 *d = (BLE2902 *)hidInput->getDescriptorByUUID(BLEUUID((uint16_t)0x2902)); if (d) d->setNotifications(false); }   // ескі жазылым қалмасын
+    }
     if (up) BLEDevice::startAdvertising();
   }
   void onWrite(BLECharacteristic *c) override {
