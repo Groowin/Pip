@@ -36,8 +36,8 @@ enum {
   UA_AL_HU = 122, UA_AL_HD = 123, UA_AL_MU = 124, UA_AL_MD = 125, UA_AL_TG = 126, UA_POWER = 127
 };
 
-enum { APP_TORCH, APP_CALC, APP_STEPS, APP_ALARM, APP_SW, APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SENSOR, APP_SETTINGS, APP_WIFI, APP_UPDATE, APP_N };
-static const char *const UI_APP_NAME[APP_N] = {"Фонарь", "Есептеуіш", "Қадам", "Оятқыш", "Хроно", "Сағат", "Ауа райы", "Фокус", "Таймер", "Тыныс", "Ойын", "Есеп", "Визитка", "Жүйе", "Сенсор", "Баптау", "Wi-Fi", "Жаңарту"};
+enum { APP_ASSIST, APP_WAKE, APP_TORCH, APP_CALC, APP_STEPS, APP_ALARM, APP_SW, APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SENSOR, APP_SETTINGS, APP_WIFI, APP_UPDATE, APP_N };
+static const char *const UI_APP_NAME[APP_N] = {"Google", "Эдит", "Фонарь", "Есептеуіш", "Қадам", "Оятқыш", "Хроно", "Сағат", "Ауа райы", "Фокус", "Таймер", "Тыныс", "Ойын", "Есеп", "Визитка", "Жүйе", "Сенсор", "Баптау", "Wi-Fi", "Жаңарту"};
 static const char *const UI_DOW[7] = {"Жексенбі", "Дүйсенбі", "Сейсенбі", "Сәрсенбі", "Бейсенбі", "Жұма", "Сенбі"};
 static const char *const UI_MON[12] = {"қаңтар", "ақпан", "наурыз", "сәуір", "мамыр", "маусым", "шілде", "тамыз", "қыркүйек", "қазан", "қараша", "желтоқсан"};
 static const char *const UI_ACC[7] = {"Жоқ", "Көзілдірік", "Қас", "Қалпақ", "Құлаққап", "Антенна", "Бант"};
@@ -142,7 +142,7 @@ template <class G> static inline void uiBlit(G *g, int x, int y, const uint16_t 
   }
 }
 static const uint16_t *const UI_APP_ICON[APP_N] = {
-  APPICON_TORCH, APPICON_CALC, APPICON_STEPS, APPICON_ALARM, APPICON_SW, APPICON_CLOCK, APPICON_WEATHER, APPICON_FOCUS, APPICON_TIMER, APPICON_BREATHE,
+  APPICON_ASSIST, APPICON_WAKE, APPICON_TORCH, APPICON_CALC, APPICON_STEPS, APPICON_ALARM, APPICON_SW, APPICON_CLOCK, APPICON_WEATHER, APPICON_FOCUS, APPICON_TIMER, APPICON_BREATHE,
   APPICON_GAME, APPICON_STATS, APPICON_CARD, APPICON_SYSTEM, APPICON_SENSOR, APPICON_SETTINGS, APPICON_WIFI, APPICON_UPDATE};
 template <class G> static inline void uiDrawLauncher(G *g, const UiCtx &u) {
   uiTitle(g, u, "Қолданбалар");

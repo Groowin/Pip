@@ -30,5 +30,47 @@ for k in range(USE):
     flat = v.flatten()
     for i in range(0, len(flat), 24): out.append("  " + ",".join("0x%04X" % q for q in flat[i:i + 24]) + ",")
     out.append("};")
+
+# --- Қосымша белгішелер (сурет парағында жоқ): көмекші (микрофон + төрт түсті нүкте) және шақыру сөзі (дыбыс толқыны)
+from PIL import ImageDraw, ImageFilter
+def tile(base, glow):
+    N = 480
+    im = Image.new("RGB", (N, N), (0, 0, 0))
+    m = Image.new("L", (N, N), 0)
+    ImageDraw.Draw(m).rounded_rectangle((18, 18, N - 18, N - 18), 104, fill=255)
+    g = Image.new("RGB", (N, N))
+    gd = ImageDraw.Draw(g)
+    for y in range(N):
+        k = y / N
+        gd.line((0, y, N, y), fill=tuple(int(base[i] * (1 - k) + glow[i] * 0.35 * k) for i in range(3)))
+    im.paste(g, mask=m)
+    ed = Image.new("L", (N, N), 0)
+    ImageDraw.Draw(ed).rounded_rectangle((18, 18, N - 18, N - 18), 104, outline=255, width=7)
+    im.paste(Image.new("RGB", (N, N), glow), mask=ed.point(lambda v: int(v * 0.55)))
+    return im
+def to565(im):
+    t = im.resize((S, S), Image.LANCZOS)
+    p = np.asarray(t).astype(int)
+    return (((p[..., 0] >> 3) << 11) | ((p[..., 1] >> 2) << 5) | (p[..., 2] >> 3)).flatten()
+def icon_assist():
+    im = tile((18, 22, 34), (120, 160, 255)); d = ImageDraw.Draw(im)
+    d.rounded_rectangle((200, 120, 280, 280), 40, fill=(245, 247, 250))
+    d.arc((158, 190, 322, 354), 20, 160, fill=(245, 247, 250), width=16)
+    d.line((240, 340, 240, 380), fill=(245, 247, 250), width=16)
+    d.line((200, 382, 280, 382), fill=(245, 247, 250), width=16)
+    for i, c in enumerate([(66, 133, 244), (234, 67, 53), (251, 188, 5), (52, 168, 83)]):
+        x = 156 + i * 56; d.ellipse((x - 20, 62, x + 20, 102), fill=c)
+    return im
+def icon_wake():
+    im = tile((30, 14, 40), (200, 110, 255)); d = ImageDraw.Draw(im)
+    hs = [60, 120, 190, 250, 190, 120, 60]; cols = [(255, 120, 200), (230, 120, 240), (190, 130, 255), (150, 160, 255), (190, 130, 255), (230, 120, 240), (255, 120, 200)]
+    for i, h in enumerate(hs):
+        x = 96 + i * 48; d.rounded_rectangle((x - 14, 240 - h // 2, x + 14, 240 + h // 2), 14, fill=cols[i])
+    return im
+for nm, fn in (("ASSIST", icon_assist), ("WAKE", icon_wake)):
+    flat = to565(fn())
+    out.append("static const uint16_t APPICON_%s[%d] = {" % (nm, S * S))
+    for i in range(0, len(flat), 24): out.append("  " + ",".join("0x%04X" % q for q in flat[i:i + 24]) + ",")
+    out.append("};")
 open(os.path.join(ROOT, "src", "EyePet", "AppIcons.h"), "w").write("\n".join(out) + "\n")
 print("OK", len(cols), len(rows), os.path.getsize(os.path.join(ROOT, "src", "EyePet", "AppIcons.h")) // 1024, "KB")

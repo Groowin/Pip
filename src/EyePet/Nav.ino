@@ -164,6 +164,14 @@ void menuTap(uint32_t now, int cx, int cy) {
     int app = a - UA_APP0;
     soundPlay(SND_TAP);
     switch (app) {
+      case APP_ASSIST: uiClose(now); assistGo(now); break;
+      case APP_WAKE:
+        if (!wkN) { uiClose(now); int r = voiceBegin(now, 5); if (r) showToast("Микрофон бос емес", now); else showToast("«Эдит» деп 5 рет айт", now); }
+        else {
+          wkMode = (wkMode + 1) % 3; prefs.putUChar("wkm", wkMode);
+          showToast(wkMode == 0 ? "Эдит: өшірулі" : (wkMode == 1 ? "Эдит: зарядта тыңдайды" : "Эдит: әрдайым тыңдайды"), now);
+        }
+        break;
       case APP_CLOCK: uiClose(now); peekUntil = 0; clockUntil = 0; clockBrowseUntil = now + 20000; clockSay(homeMode ? "Свайп: стиль" : "Ұстап тұр: басты бет", now); break;
       case APP_WEATHER: uiClose(now); weatherUntil = now + 6000; break;
       case APP_FOCUS: uiPage = UI_PICK_POMO; break;
@@ -383,7 +391,7 @@ void gestUpdate(uint32_t now) {
       if (dur > 1200) return;
       if (adx > ady * 6 / 5) onSwipe(now, dx > 0 ? DIR_RIGHT : DIR_LEFT);
       else if (ady > adx * 6 / 5) onSwipe(now, dy > 0 ? DIR_DOWN : DIR_UP);
-    } else if (adx < 26 && ady < 26 && dur < 1200) {
+    } else if (adx < 38 && ady < 38 && dur < 1200) {
       lastAct = now;
       if (uiPage != UI_FACE && !ringing) {
         int cx = gs.x0 - CANVAS_X, cy = gs.y0 - CANVAS_Y;

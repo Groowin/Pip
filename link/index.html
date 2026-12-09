@@ -41,7 +41,7 @@
 <body>
 <main>
   <h1>Pip Link</h1>
-  <p class="sub">Телефоннан Pip-ке Bluetooth арқылы қосылу: уақыт, ауа райы, баптаулар.</p>
+  <p class="sub">Pip-ке Bluetooth арқылы қосыл: уақыт, ауа райы, баптаулар.</p>
 
   <section id="warn"></section>
 
@@ -53,7 +53,7 @@
       <button id="btnAll" title="Тізімде Pip көрінбесе">Барлық құрылғыны көрсету</button>
       <button id="btnDisc" disabled>Ажырату</button>
     </div>
-    <p class="hint">Pip экранының жоғарғы сол жағын бассаң, Bluetooth қосылады/өшеді. Сол жақтағы нүкте жанып тұрса, Bluetooth қосулы.</p>
+    <p class="hint">Bluetooth қосу/өшіру: Pip экранының жоғарғы сол жағын бас.</p>
   </section>
 
   <section>
@@ -62,7 +62,7 @@
     <div class="meter"><i id="xpBar"></i></div>
     <div class="kv"><span>Тәжірибе: <b id="xpTxt">-</b></span><span>Бүгін: <b id="todayTxt">-</b> мин</span><span>Қатар күн: <b id="streakTxt">-</b></span></div>
     <div class="bars" id="bars" aria-label="Соңғы 7 күндегі фокус минуттары"></div>
-    <p class="hint">Pip-пен ойнасаң және платаны экранымен төмен қойып жұмыс істесең, достық деңгейі өседі. Графикте соңғы 7 күн: оң жақтағысы бүгін. Күн санау үшін уақыт синхрондалған болуы керек.</p>
+    <p class="hint">Достық деңгейі ойнағаннан және платаны экранымен төмен қойғаннан өседі. Графикте соңғы 7 күн.</p>
   </section>
 
   <section>
@@ -78,7 +78,7 @@
       <button id="btnAlarmOff" disabled>Өшіру</button>
     </div>
     <div class="row"><button id="btnBreathe" disabled>Тыныс жаттығуы (4-7-8)</button><button id="btnStop" disabled>Барлығын тоқтату</button></div>
-    <p class="hint">Таймер немесе оятқыш уақыты келгенде Pip экраны жыпылықтап, таңғалады. Экранды бассаң, тоқтайды. Дыбыс әзірге жоқ. Pip-ке қос басу да тыныс жаттығуын бастайды.</p>
+    <p class="hint">Уақыты келгенде Pip жыпылықтайды. Экранды бассаң, тоқтайды.</p>
   </section>
 
   <section>
@@ -96,7 +96,7 @@
       </select>
       <button id="btnSnd" disabled>Тыңдау</button>
     </div>
-    <p class="hint">0 = дыбыссыз. Түнде (22:00–07:00) дыбыс екі есе тыныштау. Pip-ті басқанда кездейсоқ нота шығады, ойында әр ұпайға тон биіктейді.</p>
+    <p class="hint">0 = дыбыссыз. Түнде (22:00–07:00) дыбыс екі есе тыныш.</p>
   </section>
 
   <section>
@@ -107,7 +107,7 @@
       <button id="btnPomo" disabled>Бастау</button>
       <button id="btnPomoOff" disabled>Тоқтату</button>
     </div>
-    <p class="hint">Жұмыс және демалыс кезектесіп жүреді, әр 4 сессиядан кейін 15 минут демалыс. Pip экранының жоғарында қалған уақыт пен жұқа сызық көрінеді. Толық аяқталған сессия ғана фокус минуты мен достық ұпайына есептеледі. Фаза ауысқанда экран жыпылықтайды.</p>
+    <p class="hint">Жұмыс пен демалыс кезектеседі, 4 сессиядан кейін 15 мин демалыс. Тек толық сессия есептеледі.</p>
   </section>
 
   <section>
@@ -124,14 +124,14 @@
         <option value="0">Pip (көз)</option><option value="1">Сағат (толық экран)</option>
       </select>
     </div>
-    <p class="hint">Сағат басты бет болса, экран қосылғанда сағат тұрады, бетті бассаң Pip шығады. Сағатта оңға-солға сырғытсаң стиль ауысады. Сағатты ұстап тұрсаң басты бет ауысады. Қосымшалар: PWR батырмасын бас.</p>
+    <p class="hint">Сағат басты бет болса, экран қосылғанда сағат тұрады; бассаң Pip шығады. Сағатта оңға-солға сырғыт: стиль ауысады.</p>
     <div class="row">
       <label for="sDock">Зарядта тұрғанда (мини дос):</label>
       <select id="sDock" disabled>
         <option value="1">сағат көрсетіп тұрады</option><option value="0">қалыпты (экран сөнеді)</option>
       </select>
     </div>
-    <p class="hint">Зарядқа қойғанда экран оянады да, толық экранды сағат тұрады: астында зарядтау күйі. 30 секундтан кейін күңгірттенеді, сағат әр минутта 1-3 пиксельге жылжиды (экран күймеуі үшін). Бетті бассаң Pip шығады.</p>
+    <p class="hint">Зарядта экран толық экранды сағатты көрсетеді. Бассаң Pip шығады.</p>
     <div class="row">
       <label for="sRem">Еске салғыш (су, қозғалыс):</label>
       <select id="sRem" disabled>
@@ -150,7 +150,7 @@
   <section>
     <h2>Уақыт</h2>
     <div class="row"><button id="btnTime" disabled>Уақытты синхрондау</button></div>
-    <p class="hint">Қосылғанда автоматты түрде жіберіледі. Pip-те сағат батареясы жоқ, сондықтан өшіп қосылса, қайта синхрондау керек.</p>
+    <p class="hint">Қосылғанда автоматты жіберіледі. Қуат өшсе, Pip уақытты өз сағатынан немесе Wi-Fi арқылы қалпына келтіреді.</p>
   </section>
 
   <section>
@@ -163,7 +163,7 @@
       <button id="btnFxOn" disabled>Жаңбыр/қар эффектісі: қосу</button>
       <button id="btnFxOff" disabled>өшіру</button>
     </div>
-    <p class="hint" id="wxInfo">Ауа райы Open-Meteo сайтынан алынады (кілт керек емес). Pip сағатты көрсеткенде температура шығады.</p>
+    <p class="hint" id="wxInfo">Деректер Open-Meteo-дан, кілт керек емес.</p>
   </section>
 
   <section>
@@ -174,10 +174,12 @@
       <button id="btnWifiOff" disabled>Wi-Fi өшіру</button>
       <button id="btnRadio" disabled>Күйі</button>
     </div>
-    <p class="hint">Bluetooth өшірсең, байланыс үзіледі. Қайта қосу үшін Pip экранының жоғарғы сол жағын бас.</p>
-    <details style="margin-top:10px">
-      <summary>Wi-Fi деректері (уақытты Wi-Fi арқылы алу үшін)</summary>
-      <div class="row"><input id="ssid" placeholder="Wi-Fi атауы (2.4 GHz)" autocomplete="off"></div>
+    <p class="hint">Bluetooth өшірсең, байланыс үзіледі. Қайта қосу: Pip экранының жоғарғы сол жағын бас.</p>
+    <details open style="margin-top:10px">
+      <summary>Wi-Fi (жаңарту, уақыт, хабарлар)</summary>
+      <div class="row"><button id="btnWifiScan" disabled>Жақын желілерді іздеу</button></div>
+      <div class="row" id="netList"></div>
+      <div class="row"><input id="ssid" placeholder="Желі атауы (тек 2.4 ГГц)" autocomplete="off"></div>
       <div class="row"><input id="pass" type="password" placeholder="Құпия сөз" autocomplete="new-password"></div>
       <div class="row">
         <button id="btnWifiSave" disabled>Pip-ке сақтау</button>
@@ -185,13 +187,13 @@
         <button id="btnWifiForget" disabled>Ұмыттыру</button>
         <button id="btnAutoTime" disabled>Уақыт автотүзету: қосу/өшіру</button>
       </div>
-      <p class="hint">Деректер Pip жадында сақталады, бұл беттің серверіне жіберілмейді. Bluetooth арқылы шифрсыз өтеді, сондықтан тек өз үйіңде жібер.</p>
+      <p class="hint">Деректер тек Pip жадында. Bluetooth шифрсыз, сондықтан тек үйде жібер.</p>
     </details>
   </section>
 
   <section>
     <h2>Визитка</h2>
-    <p class="hint">Аты-жөн мен сілтеме (немесе байланыс мәтіні) телефоныңда сақталады, келесі кіргенде қайта теру керек емес.</p>
+    <p class="hint">Аты мен сілтеме осы телефонда сақталады.</p>
     <div class="row"><input id="vName" maxlength="40" placeholder="Аты-жөні" autocomplete="name"></div>
     <div class="row"><input id="vLink" maxlength="90" placeholder="Сілтеме не мәтін: https://… немесе +7 701 …" autocomplete="off" inputmode="url"></div>
     <div class="row"><canvas id="vQr" width="164" height="164" style="background:#fff;border-radius:10px;image-rendering:pixelated;display:none"></canvas></div>
@@ -222,12 +224,12 @@
         <option value="2" selected>зарядта тұрғанда</option><option value="1">әрқашан</option><option value="0">өшірулі</option>
       </select>
     </div>
-    <p class="hint">Экран сөнетін уақыт келгенде, оның орнына өте күңгірт сағат көрсетіледі. Уақыт синхрондалған болуы керек. Экранды бассаң, Pip оянады.</p>
+    <p class="hint">Экран сөнгенде орнына күңгірт сағат көрсетіледі. Уақыт синхронды болуы керек.</p>
   </section>
 
   <section>
     <h2>Хабарлама (ntfy)</h2>
-    <p class="hint">Pip Wi-Fi арқылы құпия арнаны тексеріп, келген хабарды экранға карточка етіп шығарады. Телефоннан, Telegram ботынан, компьютерден немесе сайттан жібере аласың. Арна атын ешкімге көрсетпе: оны білген адам Pip-ке жаза алады. Wi-Fi алдымен бапталған болуы керек.</p>
+    <p class="hint">Pip құпия арнаны Wi-Fi арқылы тексеріп, хабарды карточка етіп шығарады. Арна атын ешкімге көрсетпе. Wi-Fi бапталған болуы керек.</p>
     <div class="row">
       <input id="ntfyTopic" type="text" placeholder="арна аты" spellcheck="false" autocomplete="off" />
     </div>
@@ -241,7 +243,7 @@
 
   <section>
     <h2>Күнтізбе (Google)</h2>
-    <p class="hint">Google Күнтізбе → Баптаулар → өз күнтізбең → «iCal форматындағы құпия мекенжай» сілтемесін осында қой. Pip оқиғаларды Wi-Fi арқылы алып, басталардан 15 минут бұрын және басталғанда еске салады, таңертең бүгінгі тізімді көрсетеді. Сілтемені ешкімге көрсетпе: оны білген адам күнтізбеңді оқи алады. Пароль керек емес; оқиғалар Pip-ке уақыт белдеуің бойынша қабылданады.</p>
+    <p class="hint">Google Күнтізбе → Баптаулар → күнтізбең → «iCal форматындағы құпия мекенжай» сілтемесін қой. Pip оқиға басталардан 15 мин бұрын еске салады. Сілтемені ешкімге көрсетпе.</p>
     <div class="row">
       <input id="icsUrl" type="password" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" spellcheck="false" autocomplete="off" />
     </div>
@@ -254,7 +256,7 @@
 
   <section>
     <h2>Бағам</h2>
-    <p class="hint">USD, EUR, RUB бағамы теңгемен (open.er-api.com). Қосулы болса, таңертеңгі карточкада доллар бағамы шығады.</p>
+    <p class="hint">USD, EUR, RUB теңгемен. Таңертеңгі карточкада доллар бағамы шығады.</p>
     <div class="row">
       <label for="sRates">Бағам:</label>
       <select id="sRates" disabled><option value="0" selected>өшірулі</option><option value="1">қосулы</option></select>
@@ -264,13 +266,13 @@
 
   <section>
     <h2>Шақыру: Google және «Эдит»</h2>
-    <p class="hint"><b>Телефондағы Google.</b> «Қосу» басқан соң Pip қайта қосылады. Телефонның Bluetooth баптауынан «EyePet» құрылғысымен жұптас (пернетақта ретінде). Содан кейін BOOT батырмасын 3 рет бассаң, телефон Google көмекшісін ашады. Интернет пен кілт керек емес, ол Google-дың өз функциясы. Android үшін; iPhone-да жұмыс істемейді.</p>
+    <p class="hint"><b>Google.</b> «Қосу» басқан соң Pip қайта қосылады. Телефонның Bluetooth баптауында «EyePet» құрылғысымен жұптас. Содан кейін BOOT ×3 немесе Pip-тегі «Google» қолданбасы телефонда көмекшіні ашады. Тек Android.</p>
     <div class="row">
       <button id="btnPkOn" disabled>Телефон пернесін қосу</button>
       <button id="btnPkOff" disabled>Өшіру</button>
       <button id="btnPkTest" disabled>Сынау</button>
     </div>
-    <p class="hint"><b>Атап шақыру.</b> «Жаттықтыру» басып, таңдаған сөзіңді («Эдит») 5 рет анық айт. Pip оны өз дауысыңа үйреніп, кейін естігенде телефондағы Google-ды (немесе дауыс серверін) шақырады. Бұл жеке дауысқа бейімделген қарапайым тану, сондықтан кейде қателесуі мүмкін. Режим «тек зарядта» болғанда микрофон зарядта әрдайым қосулы тұрады; «әрдайым» батареяны тез отырғызады.</p>
+    <p class="hint"><b>«Эдит».</b> «Жаттықтыру» басып, сөзді 5 рет айт. Кейін Pip естісе, Google-ды шақырады. Pip-тегі «Эдит» қолданбасы тыңдауды ауыстырады. «Тек зарядта» — микрофон зарядта қосулы.</p>
     <div class="row">
       <button id="btnWkEnroll" disabled>Жаттықтыру (5 рет айт)</button>
       <button id="btnWkClear" disabled>Үлгіні өшіру</button>
@@ -286,7 +288,7 @@
 
   <section>
     <h2>Дауыс</h2>
-    <p class="hint">Pip-пен сөйлесу: BOOT батырмасын үш рет бас, айт, Pip жауап береді (экранда және дыбыспен). Жауапты өз серверің береді (tools/voice), Gemini кілті сол жерде тұрады, Pip-те емес. Алдымен Wi-Fi бапталған болуы керек. Қолсыз режим (тек зарядта): Pip «Пип» деп айтқаныңды тыңдайды, бірақ микрофон әрдайым қосулы болады, сөйлеу серверге кетеді; экранда жоғарыда қызғылт сары нүкте жанады.</p>
+    <p class="hint">BOOT ×3: айт, Pip жауап береді. Жауапты өз серверің береді (tools/voice). Wi-Fi бапталған болуы керек.</p>
     <div class="row">
       <input id="vUrl" type="text" placeholder="https://…/v1/voice" spellcheck="false" autocomplete="off" />
     </div>
@@ -323,7 +325,7 @@
       <button id="btnN3" disabled>3 хабарлама</button>
       <button id="btnN0" disabled>Тазалау</button>
     </div>
-    <p class="hint">Android хабарламаларын бұл бет оқи алмайды (браузерге рұқсат жоқ). Нақты хабарлама үшін кейін жеке Android қолданба керек болады. Қазір тек белгіні сынайсың.</p>
+    <p class="hint">Android хабарламаларын бұл бет оқи алмайды; тек белгіні сынайсың.</p>
   </section>
 
   <section>
@@ -341,7 +343,7 @@ const RXC = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";   // телефон -> Pip
 const TXC = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";   // Pip -> телефон (notify)
 const $ = (id) => document.getElementById(id);
 const CTRL = ["btnTime","btnWx","btnFxOn","btnFxOff","btnBleOff","btnWifiOn","btnWifiOff","btnRadio",
-              "btnWifiSave","btnWifiSync","btnWifiForget","btnAutoTime","sOff","sAod","btnLife","btnTimer","btnTimerOff","btnAlarm","btnAlarmOff","btnBreathe","btnStop","sAcc","sClk","sRem","sHome","sDock","btnNtfyNew","btnNtfyOn","btnNtfyOff","btnIcsOn","btnIcsOff","btnCal","sRates","btnRates","btnVoiceOn","btnVoiceOff","btnVoiceGo","btnMicTest","sTts","sListen","sMicCh","sMicGain","btnAsk","btnPkOn","btnPkOff","btnPkTest","btnWkEnroll","btnWkClear","btnWkStat","sWake","sWkThr","btnPomo","btnPomoOff","vol","sndSel","btnSnd","btnN3","btnN0","btnHello","btnDisc"];
+              "btnWifiSave","btnWifiSync","btnWifiForget","btnAutoTime","btnWifiScan","sOff","sAod","btnLife","btnTimer","btnTimerOff","btnAlarm","btnAlarmOff","btnBreathe","btnStop","sAcc","sClk","sRem","sHome","sDock","btnNtfyNew","btnNtfyOn","btnNtfyOff","btnIcsOn","btnIcsOff","btnCal","sRates","btnRates","btnVoiceOn","btnVoiceOff","btnVoiceGo","btnMicTest","sTts","sListen","sMicCh","sMicGain","btnAsk","btnPkOn","btnPkOff","btnPkTest","btnWkEnroll","btnWkClear","btnWkStat","sWake","sWkThr","btnPomo","btnPomoOff","vol","sndSel","btnSnd","btnN3","btnN0","btnHello","btnDisc"];
 let dev = null, rx = null, tx = null, queue = Promise.resolve(), inbuf = "";
 
 function log(msg, cls) {
@@ -391,7 +393,12 @@ function applyState(l) {
 }
 function handleReply(l) {
   if (l.startsWith("OK state ")) { applyState(l); return; }
-  if (l.startsWith("EVT ")) { log("Pip: " + l.slice(4) + " уақыты келді", "in"); return; }
+  if (l.startsWith("NET ")) {
+    const m = l.match(/^NET (-?\d+) (\d+) (\d) (.*)$/);
+    if (m) { const b = document.createElement("button"); b.textContent = m[4] + "  " + m[1] + " dBm" + (m[3] === "1" ? "" : " 🔒"); b.onclick = () => { $("ssid").value = m[4]; $("pass").focus(); }; $("netList").appendChild(b); }
+    return;
+  }
+  if (l.startsWith("EVT ")) { log("Pip: " + l.slice(4), "in"); return; }
   if (!l.startsWith("OK life ")) return;
   const kv = {};
   l.slice(8).split(" ").forEach((p) => { const i = p.indexOf("="); if (i > 0) kv[p.slice(0, i)] = p.slice(i + 1); });
@@ -498,6 +505,7 @@ $("btnWifiSave").onclick = async () => {
 };
 $("btnWifiSync").onclick = () => send("wifisync");
 $("btnWifiForget").onclick = () => send("wififorget");
+$("btnWifiScan").onclick = () => { $("netList").textContent = ""; send("wifiscan"); };
 let autoTime = true;
 $("btnAutoTime").onclick = () => { autoTime = !autoTime; send("set autotime " + (autoTime ? 1 : 0)); };
 $("sOff").onchange = () => send("set screenoff " + $("sOff").value);

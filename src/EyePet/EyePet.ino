@@ -56,7 +56,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.28.0-dev"
+#define FW_VERSION  "2.29.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -399,6 +399,34 @@ void wifiTask(void *arg) {
   WiFi.mode(WIFI_OFF);
   delete j;
   wifiState = res;
+  vTaskDelete(NULL);
+}
+// Жақын Wi-Fi желілерін көрсету (телефон нүктесі көрінетінін тексеру үшін)
+struct ScanRow { char ssid[33]; int8_t rssi; uint8_t ch; uint8_t open; };
+ScanRow scanRows[12];
+volatile int scanN = 0;
+volatile bool scanReady = false;
+void wifiScanTask(void *arg) {
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_STA);
+  WiFi.disconnect(false, false);
+  vTaskDelay(pdMS_TO_TICKS(150));
+  int n = WiFi.scanNetworks(false, true, false, 300);
+  int k = 0;
+  for (int i = 0; i < n && k < 12; i++) {                       // күші бойынша сұрыпталған; бірдей атаулар қосылмайды
+    String s = WiFi.SSID(i);
+    if (!s.length()) continue;
+    bool dup = false;
+    for (int j = 0; j < k; j++) if (s == scanRows[j].ssid) dup = true;
+    if (dup) continue;
+    strlcpy(scanRows[k].ssid, s.c_str(), sizeof(scanRows[k].ssid));
+    scanRows[k].rssi = (int8_t)WiFi.RSSI(i); scanRows[k].ch = (uint8_t)WiFi.channel(i); scanRows[k].open = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
+    k++;
+  }
+  WiFi.scanDelete();
+  WiFi.mode(WIFI_OFF);
+  scanN = k; scanReady = true;
+  wifiState = 0;
   vTaskDelete(NULL);
 }
 void wifiSyncStart(uint32_t now) {
@@ -1464,7 +1492,7 @@ void assistGo(uint32_t now) {
   if (pkeyOn) {
     bool ok = phoneLink.voiceKey();
     face.setMood(ok ? M_CURIOUS : M_SAD, 2500, now);
-    showToast(ok ? "Google шақырылды" : "Телефон жұптасқан жоқ", now);
+    showToast(ok ? "Google шақырылды" : "Телефон: Bluetooth → EyePet жұптас", now);
     reply.printf("EVT phone %d\n", (int)ok);
     return;
   }
@@ -1801,7 +1829,7 @@ void loadSettings() {
   clockStyle = prefs.getUChar("clk", 0) % 8;
   homeMode = prefs.getUChar("home", 0) % 2;
   dockMode = prefs.getUChar("dock", 1) % 2;
-  { pkeyOn = prefs.getBool("pkey", false); phoneLink.hidWanted = pkeyOn; wkMode = prefs.getUChar("wkm", 0); wkScale = prefs.getFloat("wks", 1.0f); wakeLoad(); }
+  { pkeyOn = prefs.getBool("pkey", true); phoneLink.hidWanted = pkeyOn; wkMode = prefs.getUChar("wkm", 0); wkScale = prefs.getFloat("wks", 1.0f); wakeLoad(); }
   { String vu = prefs.getString("vurl", ""), vk = prefs.getString("vkey", ""); strlcpy(vcUrl, vu.c_str(), sizeof(vcUrl)); strlcpy(vcKey, vk.c_str(), sizeof(vcKey)); vcTts = prefs.getBool("vtts", true); vcListen = prefs.getBool("vlis", false); vcMicCh = prefs.getUChar("mch", 2); vcGain = prefs.getUChar("mgn", 6); }
   { String ic = prefs.getString("ics", ""); strlcpy(icsUrl, ic.c_str(), sizeof(icsUrl)); ratesOn = prefs.getBool("rts", false); calMornDay = prefs.getUInt("calmd", 0); }
   { String nt = prefs.getString("nft", ""); strlcpy(ntfyTopic, nt.c_str(), sizeof(ntfyTopic)); ntfySince = prefs.getUInt("nfs", 0); }
@@ -2116,7 +2144,7 @@ void handleLine(String line, uint32_t now) {
     else soundPlay(id);
     reply.printf("OK snd %d\n", id);
   } else if (line == "api") {
-    reply.printf("OK api 1 fw=%s caps=card,toast,mood,snd,timer,notif,remind,state,ntfy,home,dock,cal,rates,voice,wake,phonekey,autotime\n", FW_VERSION);
+    reply.printf("OK api 1 fw=%s caps=card,toast,mood,snd,timer,notif,remind,state,ntfy,home,dock,cal,rates,voice,wake,phonekey,autotime,wifiscan\n", FW_VERSION);
   } else if (line.startsWith("toast ")) {
     String t = line.substring(6); t.trim();
     if (!t.length()) { reply.println("ERR toast"); return; }
@@ -2287,6 +2315,11 @@ void handleLine(String line, uint32_t now) {
     nightColorOn = line.substring(15).toInt() != 0;
     prefs.putBool("ntc", nightColorOn);
     reply.printf("OK set nightcolor %d\n", (int)nightColorOn);
+  } else if (line == "wifiscan") {
+    if (wifiState == 1 || otaBusy || wsOn || ntfyBusy) { reply.println("ERR wifiscan: бос емес, кейін қайталаңыз"); return; }
+    wifiState = 1;
+    if (xTaskCreate(wifiScanTask, "wifiscan", 6144, NULL, 1, NULL) != pdPASS) { wifiState = 0; reply.println("ERR wifiscan: жад жоқ"); return; }
+    reply.println("OK wifiscan started");
   } else if (line.startsWith("set autotime ")) {
     timeAuto = line.endsWith("1");
     prefs.putBool("tauto", timeAuto);
@@ -2361,6 +2394,11 @@ void linkTick(uint32_t now) {
   String l;
   while (phoneLink.pop(l)) handleLine(l, now);
 #endif
+  if (scanReady) {
+    scanReady = false;
+    for (int i = 0; i < scanN; i++) reply.printf("NET %d %d %d %s\n", (int)scanRows[i].rssi, (int)scanRows[i].ch, (int)scanRows[i].open, scanRows[i].ssid);
+    reply.printf("OK wifiscan %d\n", (int)scanN);
+  }
   if (wifiState >= 2) {
     if (wifiState == 2) { timeSyncAt = now; rtcWriteNow(); tsTry = 0; reply.println("OK wifisync done"); }
     else {

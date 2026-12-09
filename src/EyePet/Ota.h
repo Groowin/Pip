@@ -17,7 +17,7 @@ enum { OTA_IDLE, OTA_CHECK, OTA_UPTODATE, OTA_AVAIL, OTA_DOWN, OTA_DONE, OTA_ERR
 static volatile uint8_t otaState = OTA_IDLE;
 static volatile uint8_t otaPct = 0;
 static volatile int otaNewBuild = 0;
-static char otaErr[40] = "";
+static char otaErr[64] = "";
 static volatile bool otaBusy = false;
 static uint32_t otaRestartAt = 0;
 
