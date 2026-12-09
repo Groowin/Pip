@@ -56,7 +56,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.31.1-dev"
+#define FW_VERSION  "2.32.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -1813,7 +1813,7 @@ void drawName() {
 }
 // ---------- баптаулар, QR картасы, фокус, экранды өшіру ----------
 #define QR_MAXN 41
-uint16_t screenOffS = 60;          // экран өздігінен сөну таймері (секунд), 0 = өшпейді
+uint16_t screenOffS = 15;          // экран өздігінен сөну таймері (секунд), 0 = өшпейді
 bool screenOn = true;
 uint8_t aodMode = 2;               // түнгі сағат: 0 өшірулі, 1 әрқашан, 2 тек зарядталып тұрғанда
 bool aodOn = false;
@@ -1833,7 +1833,7 @@ void applyStyle() {
   drawRing(true);
 }
 void loadSettings() {
-  screenOffS = prefs.getUShort("soff", 60);
+  screenOffS = prefs.getUShort("soff", 15);
   aodMode = prefs.getUChar("aod", 2) % 3;
   dndMode = prefs.getUChar("dnd", 0) % 3;
   bondXp = bondSavedXp = prefs.getUInt("bxp", 0);
@@ -1855,9 +1855,9 @@ void loadSettings() {
   { String nt = prefs.getString("nft", ""); strlcpy(ntfyTopic, nt.c_str(), sizeof(ntfyTopic)); ntfySince = prefs.getUInt("nfs", 0); }
   tiltXs = prefs.getUChar("tsx", 1) ? 1.0f : -1.0f;
   tiltYs = prefs.getUChar("tsy", 1) ? 1.0f : -1.0f;
-  themeSaved = prefs.getUChar("th", 0) % THEME_N;
+  themeSaved = prefs.getUChar("th", 5) % THEME_N;      // әдепкі: ақ
   gBest = prefs.getUInt("gbest", 0);
-  soundSetVolume(prefs.getUChar("vol", 55));
+  soundSetVolume(prefs.getUChar("vol", 25));
   styleSet = prefs.getUChar("ss", 0) == 1;
   if (styleSet) {
     stR = prefs.getUChar("sr", 127); stG = prefs.getUChar("sg", 232); stB = prefs.getUChar("sb", 255);
@@ -2856,7 +2856,8 @@ void setup() {
     safeMode = rstWhy >= 2 && bc >= 3;
     if (safeMode) showToast("Қауіпсіз режим", now);
   }
-  if (!prefs.getBool("onb", false)) { uiPage = UI_ONB; onbStep = 0; }
+  // бірінші қосылу шебері өшірілді: әдепкі мәндер (ақ түс, дыбыс 25, экран 15 с) бірден дайын; баптау — Баптау бетінде
+  if (!prefs.getBool("onb", false)) prefs.putBool("onb", true);
   if (nameW) nameUntil = now + 3500;       // қосылғанда аты-жөнді көрсету
   if (styleSet) applyStyle(); else applyTheme(themeSaved);
   face.accessory = stA;

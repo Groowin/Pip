@@ -68,7 +68,7 @@ struct SndItem { int8_t id; float f0, f1; uint16_t ms; uint8_t amp; };   // id <
 static I2SClass sndI2s;
 static QueueHandle_t sndQ = nullptr;
 static volatile bool sndAbort = false, sndNight = false, sndQuiet = false;   // sndQuiet: Мазаламау, тек дабыл мен таймер
-static volatile uint8_t sndVol = 55;     // 0..100
+static volatile uint8_t sndVol = 25;     // 0..100
 static bool sndReady = false;
 static const int16_t *sndPcm = nullptr;            // дауыс жауабы (16 кГц моно PCM), PSRAM-да
 static volatile uint32_t sndPcmN = 0;
