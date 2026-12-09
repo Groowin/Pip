@@ -2237,12 +2237,9 @@ void handleLine(String line, uint32_t now) {
     reply.printf("OK set phonekey %d (қайта қосылады; телефонның Bluetooth баптауында EyePet-пен жұптас)\n", (int)on);
     delay(300);
     ESP.restart();
-  } else if (line == "phone forget") {
-    int n = phoneLink.forgetBonds();
-    reply.printf("OK phone forget %d (телефоннан да EyePet-ті «Ұмыт», содан кейін қайта жұптас)\n", n);
   } else if (line == "phone") {
     bool ok = phoneLink.voiceKey();
-    reply.printf("OK phone key=%d conns=%d notify=%d bonds=%d hid=%d\n", (int)ok, (int)phoneLink.conns, (int)phoneLink.hidReady(), phoneLink.bonds(), (int)pkeyOn);
+    reply.printf("OK phone key=%d conns=%d notify=%d hid=%d\n", (int)ok, (int)phoneLink.conns, (int)phoneLink.hidReady(), (int)pkeyOn);
   } else if (line == "wake") {
     reply.printf("OK wake mode=%d n=%d thr=%.2f scale=%.2f last=%.2f debug=%d busy=%d\n", (int)wkMode, (int)wkN, wkThr, wkScale, wkLastD, (int)wkDebug, (int)vcState);
   } else if (line == "wake enroll") {
