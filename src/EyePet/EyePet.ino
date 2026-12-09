@@ -55,7 +55,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.24.0-dev"
+#define FW_VERSION  "2.25.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -124,9 +124,10 @@ extern bool safeMode;              // қатарынан қате болса а�
 #include "MechClock.h"
 #include "WifiJoin.h"
 #include "ClockFaces.h"
-volatile bool ntfyBusy = false;   // ntfy тексеруі жүріп жатыр (Wi-Fi радиосын бөліспеу үшін)
+volatile bool ntfyBusy = false;   // Wi-Fi сессиясы (ntfy/күнтізбе/бағам) жүріп жатыр (Wi-Fi радиосын бөліспеу үшін)
 #include "Setup.h"
 #include "Ota.h"
+#include "Skills.h"
 void showToast(const char *t, uint32_t now);
 uint8_t clockStyle = 0;            // 0 сандар, 1 + күні, 2 + секунд сызығы, 3 механикалық
 uint8_t homeMode = 0;              // басты бет: 0 Pip, 1 сағат (NVS "home"); сағат стилі 3..7 толық экранда
@@ -749,11 +750,37 @@ bool ntfyJsonStr(const char *line, const char *key, char *out, size_t n) {
   out[o] = 0;
   return true;
 }
-void ntfyTask(void *) {
-  String s = prefs.getString("wss", ""), p = prefs.getString("wsp", "");
+// ---------- Wi-Fi сессиясы: ntfy + күнтізбе + бағам бір қосылуда ----------
+#define NETJ_NTFY 1
+#define NETJ_CAL  2
+#define NETJ_RATE 4
+IcsParser icsP;                                         // ICS талдағышы (тек желі тапсырмасы жазады)
+char icsUrl[320] = "";                                  // Google "iCal форматындағы құпия мекенжай"
+volatile bool calNew = false, rateNew = false;
+volatile int8_t calErr = 0, rateErr = 0;                // 0 жоқ, 2 сервер, 3 деректі оқи алмады
+bool ratesOn = false, rateOnce = false, rateShow = false, calShow = false;
+uint32_t calNextAt = 0, rateNextAt = 0, calAt = 0, rateAt = 0, calMornDay = 0;
+CalEv calEv[CAL_KEEP];
+uint8_t calN = 0;
+float rateU = 0, rateE = 0, rateR = 0;
+float rateTmp[3];
+class IcsSink : public Stream {
+ public:
+  uint32_t total = 0, t0 = 0;
+  size_t write(uint8_t c) override { return write(&c, 1); }
+  size_t write(const uint8_t *b, size_t n) override {
+    if (total + n > 3000000UL || millis() - t0 > 50000UL) return 0;      // тым үлкен/баяу болса тоқтатамыз
+    icsP.feed(b, n);
+    total += n;
+    return n;
+  }
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+};
+void netDoNtfy() {
   ntfyErr = 0;
-  if (!s.length() || !wifiJoin(s.c_str(), p.c_str())) ntfyErr = 1;
-  else {
+  {
     WiFiClientSecure cl;
     cl.setInsecure();                                    // ашық арна; құпиясы - арна аты
     HTTPClient http;
@@ -792,19 +819,72 @@ void ntfyTask(void *) {
       http.end();
     } else ntfyErr = 2;
   }
+}
+void netDoCal() {
+  calErr = 0;
+  if (!icsUrl[0]) return;
+  WiFiClientSecure cl;
+  cl.setInsecure();                                      // құпия мекенжай: сілтемені білген адам оқи алады
+  HTTPClient http;
+  http.setTimeout(15000);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  if (!http.begin(cl, icsUrl)) { calErr = 2; return; }
+  int code = http.GET();
+  if (code == 200) {
+    icsP.begin((uint32_t)time(nullptr));
+    IcsSink sk;
+    sk.t0 = millis();
+    int w = http.writeToStream(&sk);
+    if (w < 0) calErr = 3;                               // үзілді немесе тым үлкен: ескі деректі қалдырамыз
+    else { icsP.finish(); calNew = true; }
+  } else calErr = 2;
+  http.end();
+}
+void netDoRates() {
+  rateErr = 0;
+  WiFiClientSecure cl;
+  cl.setInsecure();
+  HTTPClient http;
+  http.setTimeout(8000);
+  if (!http.begin(cl, "https://open.er-api.com/v6/latest/USD")) { rateErr = 2; return; }
+  int code = http.GET();
+  if (code == 200 && http.getSize() <= 20000) {
+    String body = http.getString();
+    float u, e, r;
+    if (body.length() < 20000 && skParseRates(body.c_str(), u, e, r)) { rateTmp[0] = u; rateTmp[1] = e; rateTmp[2] = r; rateNew = true; }
+    else rateErr = 3;
+  } else rateErr = 2;
+  http.end();
+}
+void netTask(void *arg) {
+  uint32_t jobs = (uint32_t)(uintptr_t)arg;
+  String s = prefs.getString("wss", ""), p = prefs.getString("wsp", "");
+  if (!s.length() || !wifiJoin(s.c_str(), p.c_str())) { ntfyErr = 1; calErr = 1; rateErr = 1; }
+  else {
+    if (jobs & NETJ_NTFY) netDoNtfy();
+    if (jobs & NETJ_CAL) netDoCal();
+    if (jobs & NETJ_RATE) netDoRates();
+  }
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
   ntfyBusy = false;
   vTaskDelete(NULL);
 }
-void ntfyTick(uint32_t now) {
-  if (!ntfyTopic[0] || !wifiEnabled || !timeSyncAt || ntfyBusy || ntfyQn || wifiState == 1 || otaBusy || wsOn || safeMode) return;
+void netTick(uint32_t now) {
+  if (!wifiEnabled || !timeSyncAt || ntfyBusy || wifiState == 1 || otaBusy || wsOn || safeMode) return;
   if (uiPage == UI_UPDATE || uiPage == UI_WIFISETUP) return;
-  if ((int32_t)(now - ntfyNextAt) < 0) return;
-  ntfyNextAt = now + ((screenOn || charging) ? 120000UL : 600000UL);      // экран қосулы/зарядта 2 мин, әйтпесе 10 мин (батарея)
-  if (!ntfySince) { ntfySince = (uint32_t)time(nullptr); prefs.putUInt("nfs", ntfySince); }
+  bool act = screenOn || charging;
+  uint32_t mask = 0;
+  if (ntfyTopic[0] && !ntfyQn && (int32_t)(now - ntfyNextAt) >= 0) {
+    mask |= NETJ_NTFY;
+    ntfyNextAt = now + (act ? 120000UL : 600000UL);                       // экран қосулы/зарядта 2 мин, әйтпесе 10 мин (батарея)
+    if (!ntfySince) { ntfySince = (uint32_t)time(nullptr); prefs.putUInt("nfs", ntfySince); }
+  }
+  if (icsUrl[0] && (int32_t)(now - calNextAt) >= 0) { mask |= NETJ_CAL; calNextAt = now + (act ? 1800000UL : 10800000UL); }
+  if ((ratesOn || rateOnce) && (int32_t)(now - rateNextAt) >= 0) { mask |= NETJ_RATE; rateOnce = false; rateNextAt = now + 6UL * 3600000UL; }
+  if (!mask) return;
   ntfyBusy = true;
-  if (xTaskCreate(ntfyTask, "ntfy", 10240, NULL, 1, NULL) != pdPASS) ntfyBusy = false;
+  if (xTaskCreate(netTask, "net", 12288, (void *)(uintptr_t)mask, 1, NULL) != pdPASS) ntfyBusy = false;
 }
 // Келген хабарларды көрсету. Түнде карточка шықпайды: тек хабарлама санағышы өседі.
 void ntfyDeliver(uint32_t now) {
@@ -957,12 +1037,122 @@ void remindTick(uint32_t now, const struct tm &t) {
     } else nextStandAt = now + 10UL * 60000UL;
   } else if (now - lastMoveAt < 60UL * 60000UL) nextStandAt = now + 60UL * 60000UL - (now - lastMoveAt);
 }
+// ---------- Скилдар: күнтізбе еске салғышы және бағам карточкасы ----------
+extern bool aodOn;
+// Жақын оқиғалардың тізімін мәтін етіп жинайды: «14:00 Физика», «Ертең 09:30 ...», «Күні бойы: ...»
+int calLines(char *out, size_t n, bool todayOnly, int maxEv) {
+  out[0] = 0;
+  uint32_t ne = (uint32_t)time(nullptr);
+  int32_t today = skLocalDay(ne);
+  int cnt = 0;
+  for (int i = 0; i < calN && cnt < maxEv; i++) {
+    CalEv &c = calEv[i];
+    bool isToday = c.allDay || skLocalDay(c.t) == today;
+    if (todayOnly && !isToday) continue;
+    if (!c.allDay && c.t + 1800 < ne) continue;                    // өтіп кеткен оқиға
+    char tt[32]; skCopy(tt, c.title, sizeof(tt));
+    char ln[72];
+    if (c.allDay) snprintf(ln, sizeof(ln), "Күні бойы: %s", tt);
+    else {
+      time_t tv = (time_t)c.t; struct tm l; localtime_r(&tv, &l);
+      if (isToday) snprintf(ln, sizeof(ln), "%02d:%02d %s", l.tm_hour, l.tm_min, tt);
+      else snprintf(ln, sizeof(ln), "Ертең %02d:%02d %s", l.tm_hour, l.tm_min, tt);
+    }
+    if (cnt) strlcat(out, "\n", n);
+    strlcat(out, ln, n);
+    cnt++;
+  }
+  return cnt;
+}
+void showCal(uint32_t now) {
+  char b[200];
+  int k = calLines(b, sizeof(b), false, 4);
+  if (!k) strlcpy(b, "Жақын 2 күнде оқиға жоқ", sizeof(b));
+  pushCard("Күнтізбе", b, 0, 14, now);
+}
+void showRates(uint32_t now) {
+  char b[100];
+  snprintf(b, sizeof(b), "USD %.1f тг\nEUR %.1f тг\nRUB %.2f тг", rateU, rateE, rateR);
+  pushCard("Бағам", b, 0, 12, now);
+}
+void calApply(uint32_t now) {
+  CalEv old[CAL_KEEP];
+  uint8_t on = calN;
+  memcpy(old, calEv, sizeof(old));
+  uint32_t ne = (uint32_t)time(nullptr);
+  uint8_t k = 0;
+  for (int i = 0; i < icsP.n && k < CAL_KEEP; i++) {
+    CalEv x = icsP.ev[i];
+    x.stage = 0;
+    for (int j = 0; j < on; j++) if (old[j].t == x.t && old[j].uh == x.uh) x.stage = old[j].stage;
+    if (!x.allDay && !x.stage && x.t <= ne) x.stage = 3;           // жүктелгенде басталып кеткен оқиғаға еске салмаймыз
+    calEv[k++] = x;
+  }
+  calN = k;
+  calAt = now ? now : 1;
+  calNew = false;
+  reply.printf("EVT cal %u\n", (unsigned)k);
+}
+void calTick(uint32_t now) {
+  if (calNew) calApply(now);
+  if (rateNew) {
+    rateU = rateTmp[0]; rateE = rateTmp[1]; rateR = rateTmp[2];
+    rateAt = now ? now : 1; rateNew = false;
+    reply.println("EVT rates");
+    if (rateShow) { rateShow = false; showRates(now); }
+  }
+  if (calShow && calAt && !calNew && cardUntil <= now) { calShow = false; showCal(now); }
+  if (!timeSyncAt || safeMode) return;
+  uint32_t ne = (uint32_t)time(nullptr);
+  bool busy = cardUntil > now || gameOn || ringing || breatheOn;
+  for (int i = 0; i < calN; i++) {
+    CalEv &c = calEv[i];
+    if (c.allDay || c.stage == 3) continue;
+    int32_t dt = (int32_t)(c.t - ne);
+    if (dt <= -300) { c.stage = 3; continue; }
+    char t2[40]; skCopy(t2, c.title, sizeof(t2));
+    if (dt <= 0 && !(c.stage & 2)) {                                // басталды
+      if ((gameOn || ringing || breatheOn) && dt > -120) continue;
+      c.stage = 3;
+      if (isNight()) { notifN = (uint8_t)min(99, (int)notifN + 1); notifAt = now; continue; }
+      char tb[48]; snprintf(tb, sizeof(tb), "Қазір: %s", t2);
+      screenWake(now);
+      face.setMood(M_SURPRISED, 2500, now);
+      soundPlay(SND_NOTIF);
+      showToast(tb, now);
+      reply.printf("EVT cal now %s\n", t2);
+    } else if (dt > 0 && dt <= 900 && !(c.stage & 1)) {              // 15 минут қалды
+      if (busy) continue;
+      c.stage |= 1;
+      if (isNight()) { notifN = (uint8_t)min(99, (int)notifN + 1); notifAt = now; continue; }
+      char tb[24]; int mn = (dt + 59) / 60;
+      snprintf(tb, sizeof(tb), "%d мин қалды", mn);
+      pushCard(tb, t2, 0, 12, now);
+      face.setMood(M_CURIOUS, 2500, now);
+      reply.printf("EVT cal soon %d %s\n", mn, t2);
+    }
+  }
+  // таңертеңгі карточка: бүгінгі оқиғалар (+ бағам)
+  uint32_t today = todayNum();
+  if (!today || today == calMornDay || !screenOn || aodOn || uiPage != UI_FACE || briefUntil > now || cardUntil > now || gameOn || ringing || breatheOn) return;
+  time_t tv = (time_t)ne; struct tm lt; localtime_r(&tv, &lt);
+  if (lt.tm_hour < 5 || lt.tm_hour >= 12) return;
+  bool rt = ratesOn && rateU > 0;
+  char b[200];
+  int k = calLines(b, sizeof(b), true, rt ? 3 : 4);
+  if (!k && !rt) return;
+  if (rt) { char r[40]; snprintf(r, sizeof(r), "%sUSD %.0f тг", k ? "\n" : "", rateU); strlcat(b, r, sizeof(b)); }
+  calMornDay = today;
+  prefs.putUInt("calmd", today);
+  pushCard(k ? "Бүгін" : "Бағам", b, 0, 14, now);
+}
 void lifeTick(uint32_t now) {
   if (now - lastLifeTick < 1000) return;
   lastLifeTick = now;
   bondSaveTick(now);
   ntfyDeliver(now);
-  ntfyTick(now);
+  netTick(now);
+  calTick(now);
   if (cardActive && (int32_t)(now - cardUntil) >= 0) { cardActive = false; reply.println("EVT card done"); }
   if (ringing) lastAct = now;                          // дабыл кезінде экран сөнбейді
   if (ringing && now > ringUntil) stopRing(now);
@@ -1186,6 +1376,7 @@ void loadSettings() {
   clockStyle = prefs.getUChar("clk", 0) % 8;
   homeMode = prefs.getUChar("home", 0) % 2;
   dockMode = prefs.getUChar("dock", 1) % 2;
+  { String ic = prefs.getString("ics", ""); strlcpy(icsUrl, ic.c_str(), sizeof(icsUrl)); ratesOn = prefs.getBool("rts", false); calMornDay = prefs.getUInt("calmd", 0); }
   { String nt = prefs.getString("nft", ""); strlcpy(ntfyTopic, nt.c_str(), sizeof(ntfyTopic)); ntfySince = prefs.getUInt("nfs", 0); }
   tiltXs = prefs.getUChar("tsx", 1) ? 1.0f : -1.0f;
   tiltYs = prefs.getUChar("tsy", 1) ? 1.0f : -1.0f;
@@ -1298,9 +1489,9 @@ void pomoStart(int w, int b, uint32_t now) {
 }
 // Барлық баптауларды телефонға жібереді (Link беті осыдан синхрондалады). Меню арқылы өзгерткенде де шақырылады.
 void emitState() {
-  reply.printf("OK state clk=%d vol=%d aod=%d soff=%u acc=%d th=%d ble=%d wifi=%d wxfx=%d min=%d pomo=%d rem=%d home=%d dock=%d",
+  reply.printf("OK state clk=%d vol=%d aod=%d soff=%u acc=%d th=%d ble=%d wifi=%d wxfx=%d min=%d pomo=%d rem=%d home=%d dock=%d rts=%d ics=%d",
                (int)clockStyle, (int)sndVol, (int)aodMode, (unsigned)screenOffS, (int)stA, themeIdx,
-               (int)bleEnabled, (int)wifiEnabled, (int)wxFx, (int)face.minimal, (int)pomoOn, (int)remindOn, (int)homeMode, (int)dockMode);
+               (int)bleEnabled, (int)wifiEnabled, (int)wxFx, (int)face.minimal, (int)pomoOn, (int)remindOn, (int)homeMode, (int)dockMode, (int)ratesOn, (int)(icsUrl[0] != 0));
 }
 
 void handleLine(String line, uint32_t now) {
@@ -1497,7 +1688,7 @@ void handleLine(String line, uint32_t now) {
     else soundPlay(id);
     reply.printf("OK snd %d\n", id);
   } else if (line == "api") {
-    reply.printf("OK api 1 fw=%s caps=card,toast,mood,snd,timer,notif,remind,state,ntfy,home,dock\n", FW_VERSION);
+    reply.printf("OK api 1 fw=%s caps=card,toast,mood,snd,timer,notif,remind,state,ntfy,home,dock,cal,rates\n", FW_VERSION);
   } else if (line.startsWith("toast ")) {
     String t = line.substring(6); t.trim();
     if (!t.length()) { reply.println("ERR toast"); return; }
@@ -1542,6 +1733,38 @@ void handleLine(String line, uint32_t now) {
     reply.println("OK set ntfy on");
   } else if (line == "ntfy") {
     reply.printf("OK ntfy on=%d busy=%d err=%d since=%u\n", (int)(ntfyTopic[0] != 0), (int)ntfyBusy, (int)ntfyErr, (unsigned)ntfySince);
+  } else if (line.startsWith("set ical ")) {
+    String t = line.substring(9); t.trim();
+    if (t == "off") { icsUrl[0] = 0; prefs.putString("ics", ""); calN = 0; calAt = 0; reply.println("OK set ical off"); return; }
+    if (t.startsWith("webcal://")) t = "https://" + t.substring(9);
+    bool okc = t.startsWith("https://") && t.length() >= 20 && t.length() < sizeof(icsUrl);
+    for (unsigned i = 0; okc && i < t.length(); i++) { unsigned char c = (unsigned char)t[i]; if (c < 0x21 || c > 0x7e) okc = false; }
+    if (!okc) { reply.println("ERR ical: https:// сілтемесі керек (Google: «iCal форматындағы құпия мекенжай»)"); return; }
+    strlcpy(icsUrl, t.c_str(), sizeof(icsUrl));
+    prefs.putString("ics", t);
+    calN = 0; calAt = 0; calNextAt = 0;
+    reply.println("OK set ical on");
+  } else if (line == "cal") {
+    if (!icsUrl[0]) { reply.println("ERR cal: алдымен set ical <сілтеме>"); return; }
+    if (!calAt) {
+      if (!wifiEnabled) { reply.println("ERR cal: Wi-Fi өшірулі"); return; }
+      calShow = true; calNextAt = 0;
+      reply.printf("OK cal fetching err=%d busy=%d\n", (int)calErr, (int)ntfyBusy);
+      return;
+    }
+    showCal(now);
+    reply.printf("OK cal n=%u age=%lu err=%d\n", (unsigned)calN, (unsigned long)((now - calAt) / 1000), (int)calErr);
+    for (int i = 0; i < calN; i++) reply.printf("CAL %lu %d %s\n", (unsigned long)calEv[i].t, (int)calEv[i].allDay, calEv[i].title);
+  } else if (line.startsWith("set rates ")) {
+    ratesOn = line.substring(10).toInt() ? true : false;
+    prefs.putBool("rts", ratesOn);
+    rateNextAt = 0;
+    reply.printf("OK set rates %d\n", (int)ratesOn);
+  } else if (line == "rates") {
+    if (rateAt) { showRates(now); reply.printf("OK rates usd=%.2f eur=%.2f rub=%.3f age=%lu\n", rateU, rateE, rateR, (unsigned long)((now - rateAt) / 1000)); return; }
+    if (!wifiEnabled) { reply.println("ERR rates: Wi-Fi өшірулі"); return; }
+    rateOnce = true; rateShow = true; rateNextAt = 0;
+    reply.printf("OK rates fetching err=%d\n", (int)rateErr);
   } else if (line.startsWith("set dock ")) {
     dockMode = line.substring(9).toInt() ? 1 : 0;
     prefs.putUChar("dock", dockMode);
