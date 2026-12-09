@@ -65,7 +65,15 @@ void uiFill(UiCtx &u, uint32_t now) {
     time_t n = time(nullptr);
     struct tm t;
     localtime_r(&n, &t);
-    u.hh = t.tm_hour; u.mm = t.tm_min; u.ss = t.tm_sec; u.wday = t.tm_wday; u.mday = t.tm_mday; u.mon = t.tm_mon;
+    u.hh = t.tm_hour; u.mm = t.tm_min; u.ss = t.tm_sec; u.wday = t.tm_wday; u.mday = t.tm_mday; u.mon = t.tm_mon; u.year = t.tm_year + 1900;
+  }
+  u.calOff = uiCalOff;
+  if (uiPage == UI_CAL && u.timeOk) {                    // көрінетін айдағы оқиғасы бар күндер
+    int idx = u.year * 12 + u.mon + u.calOff, vy = idx / 12, vm = idx % 12 + 1;
+    for (int i = 0; i < calN; i++) {
+      int y, m, d, H, M, S; skLocalOf(calEv[i].t, y, m, d, H, M, S);
+      if (y == vy && m == vm && d < 32) u.calMask |= 1UL << d;
+    }
   }
   u.wxKnown = wxKnown; u.wxKind = wxKind; u.wxTemp = wxTemp;
   u.okTouch = touchOk; u.okImu = imuOk; u.okPmu = pmuOk; u.okSnd = sndReady;
@@ -101,6 +109,7 @@ void uiDraw(uint32_t now) {
     case UI_SW: uiDrawSw(canvas, u); break;
     case UI_STEPS: uiDrawSteps(canvas, u); break;
     case UI_ALARM: uiDrawAlarm(canvas, u); break;
+    case UI_CAL: uiDrawCal(canvas, u); break;
     default: break;
   }
 }
@@ -158,7 +167,7 @@ void menuTap(uint32_t now, int cx, int cy) {
   uiLastAct = now;
   uiTapX = cx; uiTapY = cy; uiTapAt = now;
   if (a == UA_NONE) return;
-  if (a == UA_BACK) { if (uiPage == UI_ONB) return; if (uiPage == UI_UPDATE && otaState == OTA_DOWN) return; if (uiPage == UI_SYSTEM || uiPage == UI_SENSOR || uiPage == UI_CALC || uiPage == UI_SW || uiPage == UI_STEPS || uiPage == UI_ALARM || uiPage == UI_UPDATE || uiPage == UI_WIFISETUP || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) uiPage = UI_LAUNCH; else uiClose(now); soundPlay(SND_TAP); return; }
+  if (a == UA_BACK) { if (uiPage == UI_ONB) return; if (uiPage == UI_UPDATE && otaState == OTA_DOWN) return; if (uiPage == UI_SYSTEM || uiPage == UI_SENSOR || uiPage == UI_CALC || uiPage == UI_SW || uiPage == UI_STEPS || uiPage == UI_ALARM || uiPage == UI_CAL || uiPage == UI_UPDATE || uiPage == UI_WIFISETUP || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) uiPage = UI_LAUNCH; else uiClose(now); soundPlay(SND_TAP); return; }
   bool st = false;                                   // баптау өзгерді: телефонға хабарлаймыз
   if (a >= UA_APP0 && a < UA_APP0 + APP_N) {
     int app = a - UA_APP0;
@@ -191,6 +200,7 @@ void menuTap(uint32_t now, int cx, int cy) {
       case APP_SW: uiPage = UI_SW; break;
       case APP_STEPS: uiPage = UI_STEPS; break;
       case APP_ALARM: uiPage = UI_ALARM; break;
+      case APP_CAL: uiCalOff = 0; uiPage = UI_CAL; break;
       case APP_UPDATE: uiPage = UI_UPDATE; if (otaState != OTA_AVAIL) otaCheck(now); break;
       default: uiPage = UI_SETTINGS; break;
     }
@@ -208,6 +218,7 @@ void menuTap(uint32_t now, int cx, int cy) {
     soundPlay(a == UA_AL_TG ? (alarmOn ? SND_UP : SND_SET) : SND_TAP);
     return;
   }
+  if (a == UA_CAL_PREV || a == UA_CAL_NEXT) { uiCalOff = (int8_t)constrain(uiCalOff + (a == UA_CAL_NEXT ? 1 : -1), -12, 12); soundPlay(SND_TAP); return; }
   if (a == UA_SW_GO) { swToggle(now); soundPlay(SND_TAP); return; }
   if (a == UA_SW_RST) { if (!uiSw.run) swReset(); soundPlay(SND_TAP); return; }
   if (a >= UA_CALC0 && a < UA_CALC0 + 19) { calcKey(UI_CALC_KEYS[a - UA_CALC0]); soundPlay(SND_TAP); return; }
@@ -320,7 +331,6 @@ void onSwipe(uint32_t now, int dir) {
   if (ringing) { stopRing(now); return; }
   if (gameOn) { if (gend - now <= 19200UL) gameEnd(now); return; }   // сырғытып та шығуға болады
   if (uiPage == UI_FACE) {
-    if (fullClockNow(now) && (dir == DIR_LEFT || dir == DIR_RIGHT)) { clockStep(dir == DIR_LEFT ? 1 : -1, now); return; }   // сағатта: свайп = келесі/алдыңғы стиль
     if (qrUntil > now || statsUntil > now || weatherUntil > now || cardUntil > now || breatheOn) { uiCloseOverlays(); return; }
     openByDir(dir, now);
     return;
@@ -335,7 +345,7 @@ void onSwipe(uint32_t now, int dir) {
   }
   if (dir == backDir(uiPage)) {
     if (uiPage == UI_UPDATE && otaState == OTA_DOWN) return;
-    if (uiPage == UI_SYSTEM || uiPage == UI_SENSOR || uiPage == UI_CALC || uiPage == UI_SW || uiPage == UI_STEPS || uiPage == UI_ALARM || uiPage == UI_UPDATE || uiPage == UI_WIFISETUP || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) { uiPage = UI_LAUNCH; soundPlay(SND_TAP); }
+    if (uiPage == UI_SYSTEM || uiPage == UI_SENSOR || uiPage == UI_CALC || uiPage == UI_SW || uiPage == UI_STEPS || uiPage == UI_ALARM || uiPage == UI_CAL || uiPage == UI_UPDATE || uiPage == UI_WIFISETUP || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) { uiPage = UI_LAUNCH; soundPlay(SND_TAP); }
     else uiClose(now);
     return;
   }

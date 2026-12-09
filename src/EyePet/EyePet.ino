@@ -56,7 +56,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.30.1-dev"
+#define FW_VERSION  "2.31.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -2746,19 +2746,8 @@ void clockSelect(uint8_t s, uint32_t now) {
   homeMode = clockStyle >= 3 ? 1 : 0;
   prefs.putUChar("home", homeMode);
   peekUntil = 0;
-  if (homeMode) { clockBrowseUntil = clockUntil = 0; clockSay("Свайп: басқа стиль", now); }
+  if (homeMode) { clockBrowseUntil = clockUntil = 0; clockSay(UI_CLK[clockStyle], now); }
   else { clockBrowseUntil = 0; clockUntil = now + 3500; }
-}
-// Свайп: келесі/алдыңғы сағат стилі (3..7)
-void clockStep(int dir, uint32_t now) {
-  int st = fullStyle() - 3;
-  st = (st + (dir > 0 ? 1 : 4)) % 5;
-  clockStyle = (uint8_t)(st + 3);
-  prefs.putUChar("clk", clockStyle);
-  if (clockBrowseUntil > now) clockBrowseUntil = now + 20000;
-  clockSay(UI_CLK[clockStyle], now);
-  soundPlay(SND_SWIPE);
-  emitState();
 }
 void clockToggleHome(uint32_t now) {
   homeMode = homeMode ? 0 : 1;

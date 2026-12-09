@@ -67,7 +67,18 @@ def icon_wake():
     for i, h in enumerate(hs):
         x = 96 + i * 48; d.rounded_rectangle((x - 14, 240 - h // 2, x + 14, 240 + h // 2), 14, fill=cols[i])
     return im
-for nm, fn in (("ASSIST", icon_assist), ("WAKE", icon_wake)):
+def icon_cal():
+    im = tile((20, 22, 30), (255, 120, 90)); d = ImageDraw.Draw(im)
+    d.rounded_rectangle((96, 110, 384, 370), 36, fill=(245, 247, 250))
+    d.rounded_rectangle((96, 110, 384, 190), 36, fill=(255, 92, 76)); d.rectangle((96, 150, 384, 190), fill=(255, 92, 76))
+    d.rounded_rectangle((152, 84, 176, 140), 12, fill=(60, 60, 70)); d.rounded_rectangle((304, 84, 328, 140), 12, fill=(60, 60, 70))
+    for r in range(3):
+        for c in range(4):
+            x = 138 + c * 66; y = 222 + r * 46
+            if r == 1 and c == 2: d.ellipse((x - 22, y - 22, x + 22, y + 22), fill=(255, 92, 76))
+            else: d.ellipse((x - 9, y - 9, x + 9, y + 9), fill=(150, 156, 168))
+    return im
+for nm, fn in (("ASSIST", icon_assist), ("WAKE", icon_wake), ("CAL", icon_cal)):
     flat = to565(fn())
     out.append("static const uint16_t APPICON_%s[%d] = {" % (nm, S * S))
     for i in range(0, len(flat), 24): out.append("  " + ",".join("0x%04X" % q for q in flat[i:i + 24]) + ",")

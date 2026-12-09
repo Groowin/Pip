@@ -9,13 +9,14 @@
 #include "AppIcons.h"
 #include "Life.h"
 #include "Text.h"
+#include "Skills.h"
 
 #ifndef UI_W
 #define UI_W 304
 #define UI_H 290
 #endif
 
-enum UiPage : uint8_t { UI_FACE, UI_LAUNCH, UI_QUICK, UI_TODAY, UI_SETTINGS, UI_SYSTEM, UI_PICK_TIMER, UI_PICK_POMO, UI_UPDATE, UI_ONB, UI_WIFISETUP, UI_SENSOR, UI_CALC, UI_SW, UI_STEPS, UI_ALARM };
+enum UiPage : uint8_t { UI_FACE, UI_LAUNCH, UI_QUICK, UI_TODAY, UI_SETTINGS, UI_SYSTEM, UI_PICK_TIMER, UI_PICK_POMO, UI_UPDATE, UI_ONB, UI_WIFISETUP, UI_SENSOR, UI_CALC, UI_SW, UI_STEPS, UI_ALARM, UI_CAL };
 
 // Әрекет кодтары (uiHit қайтарады)
 enum {
@@ -33,11 +34,11 @@ enum {
   UA_TSX = 97, UA_TSY = 98,
   UA_CALC0 = 100,    // 100..118: калькулятор пернелері
   UA_SW_GO = 120, UA_SW_RST = 121,
-  UA_AL_HU = 122, UA_AL_HD = 123, UA_AL_MU = 124, UA_AL_MD = 125, UA_AL_TG = 126, UA_POWER = 127
+  UA_AL_HU = 122, UA_AL_HD = 123, UA_AL_MU = 124, UA_AL_MD = 125, UA_AL_TG = 126, UA_POWER = 127, UA_CAL_PREV = 128, UA_CAL_NEXT = 129
 };
 
-enum { APP_ASSIST, APP_WAKE, APP_TORCH, APP_CALC, APP_STEPS, APP_ALARM, APP_SW, APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SENSOR, APP_SETTINGS, APP_WIFI, APP_UPDATE, APP_N };
-static const char *const UI_APP_NAME[APP_N] = {"Google", "Эдит", "Фонарь", "Есептеуіш", "Қадам", "Оятқыш", "Хроно", "Сағат", "Ауа райы", "Фокус", "Таймер", "Тыныс", "Ойын", "Есеп", "Визитка", "Жүйе", "Сенсор", "Баптау", "Wi-Fi", "Жаңарту"};
+enum { APP_ASSIST, APP_WAKE, APP_CAL, APP_TORCH, APP_CALC, APP_STEPS, APP_ALARM, APP_SW, APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SENSOR, APP_SETTINGS, APP_WIFI, APP_UPDATE, APP_N };
+static const char *const UI_APP_NAME[APP_N] = {"Google", "Эдит", "Күнтізбе", "Фонарь", "Есептеуіш", "Қадам", "Оятқыш", "Хроно", "Сағат", "Ауа райы", "Фокус", "Таймер", "Тыныс", "Ойын", "Есеп", "Визитка", "Жүйе", "Сенсор", "Баптау", "Wi-Fi", "Жаңарту"};
 static const char *const UI_DOW[7] = {"Жексенбі", "Дүйсенбі", "Сейсенбі", "Сәрсенбі", "Бейсенбі", "Жұма", "Сенбі"};
 static const char *const UI_MON[12] = {"қаңтар", "ақпан", "наурыз", "сәуір", "мамыр", "маусым", "шілде", "тамыз", "қыркүйек", "қазан", "қараша", "желтоқсан"};
 static const char *const UI_ACC[7] = {"Жоқ", "Көзілдірік", "Қас", "Қалпақ", "Құлаққап", "Антенна", "Бант"};
@@ -77,6 +78,7 @@ struct UiCtx {
   float ax = 0, ay = 0, az = 1; bool tsxp = true, tsyp = true;
   uint8_t wsSt = 0, wifiSt = 0; char wsPin[12] = "";
   uint8_t onbStep = 0, dnd = 0, rstWhy = 0; bool safe = false, resetArm = false, powerArm = false;
+  int year = 2026; int8_t calOff = 0; uint32_t calMask = 0;     // күнтізбе: жыл, көрінетін ай ығысуы, оқиғасы бар күндер
   uint32_t nowMs = 0; uint32_t steps = 0; bool alOn = false; uint8_t alH = 7, alM = 0; uint8_t otaSt = 0, otaPct = 0; int fwBuild = 0, newBuild = 0; const char *otaErr = "";
 };
 
@@ -142,7 +144,7 @@ template <class G> static inline void uiBlit(G *g, int x, int y, const uint16_t 
   }
 }
 static const uint16_t *const UI_APP_ICON[APP_N] = {
-  APPICON_ASSIST, APPICON_WAKE, APPICON_TORCH, APPICON_CALC, APPICON_STEPS, APPICON_ALARM, APPICON_SW, APPICON_CLOCK, APPICON_WEATHER, APPICON_FOCUS, APPICON_TIMER, APPICON_BREATHE,
+  APPICON_ASSIST, APPICON_WAKE, APPICON_CAL, APPICON_TORCH, APPICON_CALC, APPICON_STEPS, APPICON_ALARM, APPICON_SW, APPICON_CLOCK, APPICON_WEATHER, APPICON_FOCUS, APPICON_TIMER, APPICON_BREATHE,
   APPICON_GAME, APPICON_STATS, APPICON_CARD, APPICON_SYSTEM, APPICON_SENSOR, APPICON_SETTINGS, APPICON_WIFI, APPICON_UPDATE};
 template <class G> static inline void uiDrawLauncher(G *g, const UiCtx &u) {
   uiTitle(g, u, "Қолданбалар");
@@ -185,6 +187,33 @@ template <class G> static inline void uiDrawSteps(G *g, const UiCtx &u) {
 template <class G> static inline void uiArrow(G *g, int cx, int cy, bool up, uint16_t col) {
   StrokePath p; if (up) { p.pt(0, 1); p.pt(.5f, 0); p.pt(1, 1); } else { p.pt(0, 0); p.pt(.5f, 1); p.pt(1, 0); }
   strokePoly(g, p, cx - 12, cy - 6, 24, 12, 3, col);
+}
+// ---- Күнтізбе: ай торы, бүгін белгіленген, жақын оқиғалар нүкте ----
+static int8_t uiCalOff = 0;
+template <class G> static inline void uiDrawCal(G *g, const UiCtx &u) {
+  static const char *const MN[12] = {"Қаңтар", "Ақпан", "Наурыз", "Сәуір", "Мамыр", "Маусым", "Шілде", "Тамыз", "Қыркүйек", "Қазан", "Қараша", "Желтоқсан"};
+  static const char *const WD[7] = {"Дс", "Сс", "Ср", "Бс", "Жм", "Сб", "Жс"};
+  int idx = u.year * 12 + u.mon + u.calOff, vy = idx / 12, vm = idx % 12;
+  int32_t first = skDays(vy, vm + 1, 1), dim = skDays(vm == 11 ? vy + 1 : vy, vm == 11 ? 1 : vm + 2, 1) - first;
+  int dow = (int)((first + 3) % 7);                       // 0 = дүйсенбі
+  uint16_t ac = dim565(UI_WHITE, 0.55f);
+  char h[40]; snprintf(h, sizeof(h), "%s %d", MN[vm], vy);
+  kzDraw(g, KZ_M, UI_W / 2, 14, h, UI_WHITE, KZ_CENTER);
+  { StrokePath p; p.pt(1, 0); p.pt(0, .5f); p.pt(1, 1); strokePoly(g, p, 30, 20, 8, 14, 2, ac); }
+  { StrokePath p; p.pt(0, 0); p.pt(1, .5f); p.pt(0, 1); strokePoly(g, p, 266, 20, 8, 14, 2, ac); }
+  const int X0 = 22, CW = 37, Y0 = 84, RH = 29;
+  for (int c = 0; c < 7; c++) kzDraw(g, KZ_S, X0 + c * CW + CW / 2, 56, WD[c], c >= 5 ? dim565(UI_ORANGE, 0.8f) : dim565(UI_WHITE, 0.5f), KZ_CENTER);
+  bool curMonth = u.calOff == 0 && u.timeOk;
+  for (int d = 1; d <= dim; d++) {
+    int cell = dow + d - 1, c = cell % 7, r = cell / 7;
+    int cx = X0 + c * CW + CW / 2, cy = Y0 + r * RH + RH / 2;
+    bool today = curMonth && d == u.mday;
+    char n[4]; snprintf(n, sizeof(n), "%d", d);
+    if (today) g->fillCircle(cx, cy - 1, 13, u.c);
+    kzDraw(g, KZ_S, cx, cy - 9, n, today ? UI_RGB(8, 12, 14) : (c >= 5 ? dim565(UI_ORANGE, 0.85f) : UI_WHITE), KZ_CENTER);
+    if (u.calMask & (1UL << d)) g->fillCircle(cx, cy + 11, 2, today ? UI_RGB(8, 12, 14) : UI_ORANGE);
+  }
+  if (!u.timeOk) kzDraw(g, KZ_S, UI_W / 2, 270, "Уақыт белгісіз: телефонмен қос", UI_ORANGE, KZ_CENTER);
 }
 template <class G> static inline void uiDrawAlarm(G *g, const UiCtx &u) {
   uiTitle(g, u, "Оятқыш");
@@ -676,6 +705,10 @@ static inline int uiHit(int page, const UiCtx &u, int x, int y, int *val) {
       break;
     case UI_SYSTEM:
       if (in(0, 32 + 10 * 23 - 2, UI_W, 26)) return UA_RESET;
+      break;
+    case UI_CAL:
+      if (in(0, 6, 90, 44)) return UA_CAL_PREV;
+      if (in(214, 6, 90, 44)) return UA_CAL_NEXT;
       break;
     case UI_ALARM:
       if (in(30, 36, 120, 56)) return UA_AL_HU;
