@@ -26,6 +26,7 @@
 #include "SensorPCF85063.hpp"
 #include "TouchDrvCSTXXX.hpp"
 #include <Preferences.h>
+#include "esp_sntp.h"
 #include <stdarg.h>
 #include "Face.h"
 #include "LinkUtil.h"
@@ -55,7 +56,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.27.0-dev"
+#define FW_VERSION  "2.28.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -340,6 +341,8 @@ uint32_t timeSyncAt = 0;            // millis(): соңғы сәтті уақы�
 // Wi-Fi: SSID/құпия сөз NVS жадында сақталады (репозиторийде емес). Сәтті болса NTP-мен уақыт алып, Wi-Fi өшеді.
 volatile uint8_t wifiState = 0;     // 0 бос, 1 жүріп жатыр, 2 сәтті, 3 қате
 uint32_t wifiNextAt = 0;            // 0 = жоспарланбаған
+bool timeAuto = true;              // уақытты автоматты түзету: қосылғанда және тәулігіне бір рет (Wi-Fi сақталған болса, Wi-Fi қосулы болмаса да)
+uint8_t tsTry = 0;                 // сәтсіз синхроннан кейінгі қайталау саны
 // хабарлама белгісі
 uint8_t notifN = 0;
 uint32_t notifAt = 0;
@@ -379,13 +382,18 @@ void applyTz(int offMin) {
   tzset();
 }
 struct WifiJob { char ssid[33]; char pass[65]; char tz[40]; };
+volatile bool sntpDone = false;
+void sntpCb(struct timeval *tv) { sntpDone = true; }
 void wifiTask(void *arg) {
   WifiJob *j = (WifiJob *)arg;
   uint8_t res = 3;
   if (wifiJoin(j->ssid, j->pass)) {
+    // getLocalTime() RTC-дан қалпына келген уақытта бірден "true" береді, сондықтан нақты SNTP жауабын күтеміз
+    sntpDone = false;
+    sntp_set_time_sync_notification_cb(sntpCb);
     configTzTime(j->tz, "pool.ntp.org", "time.google.com");
-    struct tm t;
-    if (getLocalTime(&t, 6000)) res = 2;
+    for (int i = 0; i < 100 && !sntpDone; i++) vTaskDelay(pdMS_TO_TICKS(100));
+    if (sntpDone) res = 2;
   }
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
@@ -396,7 +404,7 @@ void wifiTask(void *arg) {
 void wifiSyncStart(uint32_t now) {
   if (wifiState == 1 || otaBusy || wsOn || ntfyBusy) return;
   String s = prefs.getString("wss", ""), p = prefs.getString("wsp", "");
-  wifiNextAt = now + 6UL * 3600UL * 1000UL;            // келесі автоматты синхрон: 6 сағаттан кейін
+  wifiNextAt = now + (wifiEnabled ? 6UL : 24UL) * 3600UL * 1000UL;   // келесі автоматты синхрон
   if (!s.length() || s.length() > 32 || p.length() > 64) { wifiState = 3; return; }
   WifiJob *j = new WifiJob();
   strlcpy(j->ssid, s.c_str(), sizeof(j->ssid));
@@ -424,7 +432,7 @@ void toggleBle(uint32_t now) {
 void toggleWifi(uint32_t now) {
   wifiEnabled = !wifiEnabled;
   prefs.putBool("wifi", wifiEnabled);
-  wifiNextAt = wifiEnabled ? now : 0;
+  wifiNextAt = wifiEnabled ? now : (timeAuto ? now + 24UL * 3600UL * 1000UL : 0);
   showToast(wifiEnabled ? "Wi-Fi қосулы" : "Wi-Fi өшірулі", now);
   face.wink(now);
 }
@@ -1809,6 +1817,7 @@ void loadSettings() {
   }
   bleEnabled = prefs.getBool("ble", true);
   wifiEnabled = prefs.getBool("wifi", false);
+  timeAuto = prefs.getBool("tauto", true);
   wxFx = prefs.getBool("wxfx", true);
   nightColorOn = prefs.getBool("ntc", true);
   remindOn = prefs.getBool("rem", true);
@@ -2021,7 +2030,7 @@ void handleLine(String line, uint32_t now) {
   } else if (line == "set wifi 0" || line == "set wifi 1") {
     wifiEnabled = line.endsWith("1");
     prefs.putBool("wifi", wifiEnabled);
-    wifiNextAt = wifiEnabled ? now : 0;
+    wifiNextAt = wifiEnabled ? now : (timeAuto ? now + 24UL * 3600UL * 1000UL : 0);
     reply.println(wifiEnabled ? "OK wifi 1" : "OK wifi 0");
   } else if (line.startsWith("wifiset ")) {
     int sp = line.indexOf(' ', 8);
@@ -2107,7 +2116,7 @@ void handleLine(String line, uint32_t now) {
     else soundPlay(id);
     reply.printf("OK snd %d\n", id);
   } else if (line == "api") {
-    reply.printf("OK api 1 fw=%s caps=card,toast,mood,snd,timer,notif,remind,state,ntfy,home,dock,cal,rates,voice,wake,phonekey\n", FW_VERSION);
+    reply.printf("OK api 1 fw=%s caps=card,toast,mood,snd,timer,notif,remind,state,ntfy,home,dock,cal,rates,voice,wake,phonekey,autotime\n", FW_VERSION);
   } else if (line.startsWith("toast ")) {
     String t = line.substring(6); t.trim();
     if (!t.length()) { reply.println("ERR toast"); return; }
@@ -2278,12 +2287,16 @@ void handleLine(String line, uint32_t now) {
     nightColorOn = line.substring(15).toInt() != 0;
     prefs.putBool("ntc", nightColorOn);
     reply.printf("OK set nightcolor %d\n", (int)nightColorOn);
+  } else if (line.startsWith("set autotime ")) {
+    timeAuto = line.endsWith("1");
+    prefs.putBool("tauto", timeAuto);
+    if (timeAuto && !wifiNextAt) wifiNextAt = now + 2000;
+    reply.println(timeAuto ? "OK autotime 1" : "OK autotime 0");
   } else if (line.startsWith("set clock ")) {
     int s = line.substring(10).toInt();
     if (s < 0 || s > 7) { reply.println("ERR clock"); return; }
-    clockStyle = (uint8_t)s;
-    prefs.putUChar("clk", clockStyle);
-    clockUntil = now + 4000;
+    clockSelect((uint8_t)s, now);
+    emitState();
     reply.printf("OK clock %d\n", s);
   } else if (line == "factory") {
     reply.println("OK factory");
@@ -2349,11 +2362,14 @@ void linkTick(uint32_t now) {
   while (phoneLink.pop(l)) handleLine(l, now);
 #endif
   if (wifiState >= 2) {
-    if (wifiState == 2) { timeSyncAt = now; rtcWriteNow(); reply.println("OK wifisync done"); }
-    else reply.printf("ERR wifisync failed %s\n", wifiWhy[0] ? wifiWhy : "?");
+    if (wifiState == 2) { timeSyncAt = now; rtcWriteNow(); tsTry = 0; reply.println("OK wifisync done"); }
+    else {
+      reply.printf("ERR wifisync failed %s\n", wifiWhy[0] ? wifiWhy : "?");
+      if (tsTry < 4) { tsTry++; wifiNextAt = now + 60000; }               // желі әлі қосылмаған болса, 1 минуттан кейін қайталау
+    }
     wifiState = 0;
   }
-  if (wifiEnabled && wifiState == 0 && wifiNextAt && now >= wifiNextAt) wifiSyncStart(now);
+  if ((wifiEnabled || timeAuto) && wifiState == 0 && wifiNextAt && now >= wifiNextAt) wifiSyncStart(now);
   if (notifN && now - notifAt > 1800000UL) notifN = 0;      // 30 минуттан кейін белгі өздігінен кетеді
 }
 
@@ -2632,7 +2648,7 @@ uint8_t fullStyle() { return clockStyle >= 3 ? clockStyle : 4; }     // 0..2 - P
 bool fullClockNow(uint32_t now) {
   if (qrUntil > now || breatheOn || statsUntil > now || briefUntil > now || weatherUntil > now || cardUntil > now || gameOn || torchOn) return false;
   if (clockBrowseUntil > now) return true;
-  if ((homeMode == 1 || dockActive()) && peekUntil <= now) return true;
+  if (((homeMode == 1 && timeSyncAt) || dockActive()) && peekUntil <= now) return true;   // уақыт белгісіз болса қате сағат көрсетпейміз
   return clockStyle >= 3 && (clockUntil > now || ringing);
 }
 void clockSay(const char *t, uint32_t now) { u8cpy(clockMsg, t, sizeof(clockMsg)); clockMsgUntil = now + 2500; }
@@ -2664,6 +2680,16 @@ bool drawClockView(uint32_t now) {
     for (int i = 0; i < 5; i++) bigCanvas->fillCircle(233 - 32 + i * 16, 424, (i + 3) == st ? 4 : 3, (i + 3) == st ? face.colAcc : dim565(face.colAcc, 0.3f));
   }
   return true;
+}
+// Сағат стилін таңдау: толық экран стилі (3..7) басты бетте тұрақты қалады, 0..2 - Pip бетіндегі кішкентай сандар
+void clockSelect(uint8_t s, uint32_t now) {
+  clockStyle = s % 8;
+  prefs.putUChar("clk", clockStyle);
+  homeMode = clockStyle >= 3 ? 1 : 0;
+  prefs.putUChar("home", homeMode);
+  peekUntil = 0;
+  if (homeMode) { clockBrowseUntil = clockUntil = 0; clockSay("Свайп: басқа стиль", now); }
+  else { clockBrowseUntil = 0; clockUntil = now + 3500; }
 }
 // Свайп: келесі/алдыңғы сағат стилі (3..7)
 void clockStep(int dir, uint32_t now) {
@@ -2788,7 +2814,7 @@ void setup() {
   if (styleSet) applyStyle(); else applyTheme(themeSaved);
   face.accessory = stA;
   if (bleEnabled) applyBle(true);
-  if (wifiEnabled) wifiNextAt = now + 5000;
+  if (wifiEnabled || (timeAuto && prefs.getString("wss", "").length())) wifiNextAt = now + 4000;   // қосылғанда уақытты автоматты түзету
   soundPlay(SND_BOOT);
   esp_task_wdt_config_t wc = {.timeout_ms = 20000, .idle_core_mask = 0, .trigger_panic = true};
   if (esp_task_wdt_reconfigure(&wc) != ESP_OK) esp_task_wdt_init(&wc);

@@ -251,7 +251,7 @@ void menuTap(uint32_t now, int cx, int cy) {
     pickTheme(a - UA_TH0); soundPlay(SND_TAP); st = true;
   } else if (a >= UA_S0 && a < UA_S0 + 6) {
     switch (a - UA_S0) {
-      case 1: clockStyle = (clockStyle + 1) % 8; prefs.putUChar("clk", clockStyle); clockUntil = now + (clockStyle >= 3 ? 7000 : 3500); uiClose(now); break;
+      case 1: clockSelect((clockStyle + 1) % 8, now); uiClose(now); break;
       case 2: setAccessory(stA + 1); break;
       case 3: cycleScreenOff(); break;
       case 4: cycleAod(); break;

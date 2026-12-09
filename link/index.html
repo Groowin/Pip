@@ -183,6 +183,7 @@
         <button id="btnWifiSave" disabled>Pip-ке сақтау</button>
         <button id="btnWifiSync" disabled>Қазір синхрондау</button>
         <button id="btnWifiForget" disabled>Ұмыттыру</button>
+        <button id="btnAutoTime" disabled>Уақыт автотүзету: қосу/өшіру</button>
       </div>
       <p class="hint">Деректер Pip жадында сақталады, бұл беттің серверіне жіберілмейді. Bluetooth арқылы шифрсыз өтеді, сондықтан тек өз үйіңде жібер.</p>
     </details>
@@ -340,7 +341,7 @@ const RXC = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";   // телефон -> Pip
 const TXC = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";   // Pip -> телефон (notify)
 const $ = (id) => document.getElementById(id);
 const CTRL = ["btnTime","btnWx","btnFxOn","btnFxOff","btnBleOff","btnWifiOn","btnWifiOff","btnRadio",
-              "btnWifiSave","btnWifiSync","btnWifiForget","sOff","sAod","btnLife","btnTimer","btnTimerOff","btnAlarm","btnAlarmOff","btnBreathe","btnStop","sAcc","sClk","sRem","sHome","sDock","btnNtfyNew","btnNtfyOn","btnNtfyOff","btnIcsOn","btnIcsOff","btnCal","sRates","btnRates","btnVoiceOn","btnVoiceOff","btnVoiceGo","btnMicTest","sTts","sListen","sMicCh","sMicGain","btnAsk","btnPkOn","btnPkOff","btnPkTest","btnWkEnroll","btnWkClear","btnWkStat","sWake","sWkThr","btnPomo","btnPomoOff","vol","sndSel","btnSnd","btnN3","btnN0","btnHello","btnDisc"];
+              "btnWifiSave","btnWifiSync","btnWifiForget","btnAutoTime","sOff","sAod","btnLife","btnTimer","btnTimerOff","btnAlarm","btnAlarmOff","btnBreathe","btnStop","sAcc","sClk","sRem","sHome","sDock","btnNtfyNew","btnNtfyOn","btnNtfyOff","btnIcsOn","btnIcsOff","btnCal","sRates","btnRates","btnVoiceOn","btnVoiceOff","btnVoiceGo","btnMicTest","sTts","sListen","sMicCh","sMicGain","btnAsk","btnPkOn","btnPkOff","btnPkTest","btnWkEnroll","btnWkClear","btnWkStat","sWake","sWkThr","btnPomo","btnPomoOff","vol","sndSel","btnSnd","btnN3","btnN0","btnHello","btnDisc"];
 let dev = null, rx = null, tx = null, queue = Promise.resolve(), inbuf = "";
 
 function log(msg, cls) {
@@ -497,6 +498,8 @@ $("btnWifiSave").onclick = async () => {
 };
 $("btnWifiSync").onclick = () => send("wifisync");
 $("btnWifiForget").onclick = () => send("wififorget");
+let autoTime = true;
+$("btnAutoTime").onclick = () => { autoTime = !autoTime; send("set autotime " + (autoTime ? 1 : 0)); };
 $("sOff").onchange = () => send("set screenoff " + $("sOff").value);
 $("sAod").onchange = () => send("set aod " + $("sAod").value);
 $("btnLife").onclick = () => send("life");

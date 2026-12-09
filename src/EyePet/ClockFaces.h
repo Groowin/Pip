@@ -37,9 +37,8 @@ template <class G> static inline void clockData(G *g, int cx, int cy, const Cloc
   strokeTime(g, cx, cy - CF_Z(36), CF_Z(30), CF_Z(54), CF_Z(5), white, d.hh, d.mm);
   const uint16_t cols[3] = {acc, CF_RGB(190, 255, 80), CF_RGB(195, 166, 255)};
   float pr[3] = {d.bat / 100.0f, d.stepGoal ? (float)d.steps / d.stepGoal : 0, d.focusGoal ? (float)d.focusMin / d.focusGoal : 0};
-  char v[3][8]; snprintf(v[0], 8, "%d", d.bat); snprintf(v[1], 8, d.steps >= 1000 ? "%.1fk" : "%u", d.steps >= 1000 ? d.steps / 1000.0f : (float)d.steps);
+  char v[3][8]; snprintf(v[0], 8, "%d", d.bat); if (d.steps >= 1000) snprintf(v[1], 8, "%.1fk", d.steps / 1000.0f); else snprintf(v[1], 8, "%u", (unsigned)d.steps);
   snprintf(v[2], 8, "%d", d.focusMin);
-  if (d.steps < 1000) snprintf(v[1], 8, "%u", (unsigned)d.steps);
   for (int i = 0; i < 3; i++) {
     int x = cx + (i - 1) * CF_Z(76), y = cy + CF_Z(62);
     if (pr[i] > 1) pr[i] = 1;
