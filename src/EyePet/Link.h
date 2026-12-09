@@ -12,6 +12,8 @@
 #include <BLEServer.h>
 #include <BLEUtils.h>
 #include <BLE2902.h>
+#include <BLESecurity.h>
+#include "BLEHIDDevice.h"
 
 #define LINK_SVC "6E400001-B5A3-F393-E0A9-E50E24DCCA9E"
 #define LINK_RX  "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"
@@ -19,10 +21,30 @@
 #define LINK_QN        6          // кезектегі жолдар саны
 #define LINK_LINE_MAX  4000       // бір жолдың ең үлкен ұзындығы
 
+// Телефонға «Дауыс командасы» (Consumer Control 0xCF) пернесін жіберетін HID сипаттамасы: Android Google Assistant-ты ашады
+static const uint8_t LINK_HID_MAP[] = {
+  0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x01, 0x15, 0x00, 0x26, 0xFF, 0x03,
+  0x19, 0x00, 0x2A, 0xFF, 0x03, 0x75, 0x10, 0x95, 0x01, 0x81, 0x00, 0xC0};
+
 class Link : public BLEServerCallbacks, public BLECharacteristicCallbacks {
  public:
   volatile bool connected = false;
+  volatile uint8_t conns = 0;     // қосылған клиент саны (телефонның HID және Link беті бір мезгілде болуы мүмкін)
+  volatile uint32_t lastRxAt = 0;
   bool up = false;                // true = жарнама (advertising) рұқсат етілген
+  bool hidWanted = false;         // begin()-ге дейін қойылады: Bluetooth пернетақта (Google шақыру) қосулы
+  // Link беті шынымен сөйлесіп тұр ма (HID ғана қосылған кезде процессорды жылдамдатпаймыз)
+  bool active() { return connected && (millis() - lastRxAt < 120000UL); }
+  bool advNeeded() { return up && conns < (hidWanted ? 2 : 1); }
+  // Телефонға «Дауыс командасы» пернесін басып-жіберу
+  bool voiceKey() {
+    if (!hidInput || conns == 0) return false;
+    uint8_t on[2] = {0xCF, 0x00}, off[2] = {0x00, 0x00};
+    hidInput->setValue(on, 2); hidInput->notify();
+    delay(90);
+    hidInput->setValue(off, 2); hidInput->notify();
+    return true;
+  }
 
   void begin(const char *name) {
     if (!inited) {
@@ -39,6 +61,20 @@ class Link : public BLEServerCallbacks, public BLECharacteristicCallbacks {
       BLEAdvertising *adv = server->getAdvertising();
       adv->addServiceUUID(LINK_SVC);
       adv->setScanResponse(true);
+      if (hidWanted) {
+        hid = new BLEHIDDevice(server);
+        hidInput = hid->inputReport(1);
+        hid->manufacturer()->setValue("EyePet");
+        hid->pnp(0x02, 0xe502, 0xa111, 0x0210);
+        hid->hidInfo(0x00, 0x01);
+        BLESecurity *sec = new BLESecurity();
+        sec->setAuthenticationMode(ESP_LE_AUTH_BOND);
+        hid->reportMap((uint8_t *)LINK_HID_MAP, sizeof(LINK_HID_MAP));
+        hid->startServices();
+        hid->setBatteryLevel(100);
+        adv->setAppearance(0x03C1);
+        adv->addServiceUUID(hid->hidService()->getUUID());
+      }
       inited = true;
     }
     up = true;
@@ -50,7 +86,7 @@ class Link : public BLEServerCallbacks, public BLECharacteristicCallbacks {
     up = false;
     if (!inited) return;
     BLEDevice::stopAdvertising();
-    if (connected) server->disconnect(server->getConnId());
+    if (connected) { server->disconnect(server->getConnId()); }
   }
 
   // Дайын жолды кезектен алу (loop ішінен шақырылады)
@@ -80,13 +116,20 @@ class Link : public BLEServerCallbacks, public BLECharacteristicCallbacks {
   }
 
   // ---- BLE callbacks (BLE тапсырмасында орындалады) ----
-  void onConnect(BLEServer *) override { connected = true; }
+  void onConnect(BLEServer *) override {
+    conns++;
+    connected = true;
+    lastRxAt = millis();
+    if (hidWanted && conns < 2 && up) BLEDevice::startAdvertising();      // екінші клиентке (Link беті) орын қалдырамыз
+  }
   void onDisconnect(BLEServer *) override {
-    connected = false;
-    acc = ""; drop = false;
+    if (conns) conns--;
+    connected = conns > 0;
+    if (!connected) { acc = ""; drop = false; }
     if (up) BLEDevice::startAdvertising();
   }
   void onWrite(BLECharacteristic *c) override {
+    lastRxAt = millis();
     String v = c->getValue();
     for (size_t i = 0; i < v.length(); i++) feed(v[i]);
   }
@@ -95,6 +138,8 @@ class Link : public BLEServerCallbacks, public BLECharacteristicCallbacks {
   bool inited = false;
   BLEServer *server = nullptr;
   BLECharacteristic *tx = nullptr;
+  BLEHIDDevice *hid = nullptr;
+  BLECharacteristic *hidInput = nullptr;
   static const size_t chunk = 20;   // әр MTU-да жұмыс істейтін notify өлшемі
   String acc;                      // жиналып жатқан жол
   bool drop = false;               // тым ұзын жолдың қалғанын \n-ге дейін тастау

@@ -262,6 +262,28 @@
   </section>
 
   <section>
+    <h2>Шақыру: Google және «Эдит»</h2>
+    <p class="hint"><b>Телефондағы Google.</b> «Қосу» басқан соң Pip қайта қосылады. Телефонның Bluetooth баптауынан «EyePet» құрылғысымен жұптас (пернетақта ретінде). Содан кейін BOOT батырмасын 3 рет бассаң, телефон Google көмекшісін ашады. Интернет пен кілт керек емес, ол Google-дың өз функциясы. Android үшін; iPhone-да жұмыс істемейді.</p>
+    <div class="row">
+      <button id="btnPkOn" disabled>Телефон пернесін қосу</button>
+      <button id="btnPkOff" disabled>Өшіру</button>
+      <button id="btnPkTest" disabled>Сынау</button>
+    </div>
+    <p class="hint"><b>Атап шақыру.</b> «Жаттықтыру» басып, таңдаған сөзіңді («Эдит») 5 рет анық айт. Pip оны өз дауысыңа үйреніп, кейін естігенде телефондағы Google-ды (немесе дауыс серверін) шақырады. Бұл жеке дауысқа бейімделген қарапайым тану, сондықтан кейде қателесуі мүмкін. Режим «тек зарядта» болғанда микрофон зарядта әрдайым қосулы тұрады; «әрдайым» батареяны тез отырғызады.</p>
+    <div class="row">
+      <button id="btnWkEnroll" disabled>Жаттықтыру (5 рет айт)</button>
+      <button id="btnWkClear" disabled>Үлгіні өшіру</button>
+      <button id="btnWkStat" disabled>Күйі</button>
+    </div>
+    <div class="row">
+      <label for="sWake">Тыңдау:</label>
+      <select id="sWake" disabled><option value="0" selected>өшірулі</option><option value="1">тек зарядта</option><option value="2">әрдайым</option></select>
+      <label for="sWkThr">Сезімталдық:</label>
+      <select id="sWkThr" disabled><option value="0.7">қатаң</option><option value="1" selected>қалыпты</option><option value="1.4">жеңіл</option><option value="2">өте жеңіл</option></select>
+    </div>
+  </section>
+
+  <section>
     <h2>Дауыс</h2>
     <p class="hint">Pip-пен сөйлесу: BOOT батырмасын үш рет бас, айт, Pip жауап береді (экранда және дыбыспен). Жауапты өз серверің береді (tools/voice), Gemini кілті сол жерде тұрады, Pip-те емес. Алдымен Wi-Fi бапталған болуы керек. Қолсыз режим (тек зарядта): Pip «Пип» деп айтқаныңды тыңдайды, бірақ микрофон әрдайым қосулы болады, сөйлеу серверге кетеді; экранда жоғарыда қызғылт сары нүкте жанады.</p>
     <div class="row">
@@ -318,7 +340,7 @@ const RXC = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";   // телефон -> Pip
 const TXC = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";   // Pip -> телефон (notify)
 const $ = (id) => document.getElementById(id);
 const CTRL = ["btnTime","btnWx","btnFxOn","btnFxOff","btnBleOff","btnWifiOn","btnWifiOff","btnRadio",
-              "btnWifiSave","btnWifiSync","btnWifiForget","sOff","sAod","btnLife","btnTimer","btnTimerOff","btnAlarm","btnAlarmOff","btnBreathe","btnStop","sAcc","sClk","sRem","sHome","sDock","btnNtfyNew","btnNtfyOn","btnNtfyOff","btnIcsOn","btnIcsOff","btnCal","sRates","btnRates","btnVoiceOn","btnVoiceOff","btnVoiceGo","btnMicTest","sTts","sListen","sMicCh","sMicGain","btnAsk","btnPomo","btnPomoOff","vol","sndSel","btnSnd","btnN3","btnN0","btnHello","btnDisc"];
+              "btnWifiSave","btnWifiSync","btnWifiForget","sOff","sAod","btnLife","btnTimer","btnTimerOff","btnAlarm","btnAlarmOff","btnBreathe","btnStop","sAcc","sClk","sRem","sHome","sDock","btnNtfyNew","btnNtfyOn","btnNtfyOff","btnIcsOn","btnIcsOff","btnCal","sRates","btnRates","btnVoiceOn","btnVoiceOff","btnVoiceGo","btnMicTest","sTts","sListen","sMicCh","sMicGain","btnAsk","btnPkOn","btnPkOff","btnPkTest","btnWkEnroll","btnWkClear","btnWkStat","sWake","sWkThr","btnPomo","btnPomoOff","vol","sndSel","btnSnd","btnN3","btnN0","btnHello","btnDisc"];
 let dev = null, rx = null, tx = null, queue = Promise.resolve(), inbuf = "";
 
 function log(msg, cls) {
@@ -507,6 +529,14 @@ $("btnIcsOff").onclick = () => { send("set ical off"); };
 $("btnCal").onclick = () => send("cal");
 $("sRates").onchange = () => send("set rates " + $("sRates").value);
 $("btnRates").onclick = () => send("rates");
+$("btnPkOn").onclick = () => send("set phonekey 1");
+$("btnPkOff").onclick = () => send("set phonekey 0");
+$("btnPkTest").onclick = () => send("phone");
+$("btnWkEnroll").onclick = () => send("wake enroll");
+$("btnWkClear").onclick = () => send("wake clear");
+$("btnWkStat").onclick = () => send("wake");
+$("sWake").onchange = () => send("set wake " + $("sWake").value);
+$("sWkThr").onchange = () => send("wake thr " + $("sWkThr").value);
 $("btnVoiceOn").onclick = () => { const u = $("vUrl").value.trim(), k = $("vKey").value.trim(); if (!u || !k) return; store.set("vurl", u); store.set("vkey", k); send("set voice " + u + " " + k); };
 $("btnVoiceOff").onclick = () => send("set voice off");
 $("btnVoiceGo").onclick = () => send("voice");

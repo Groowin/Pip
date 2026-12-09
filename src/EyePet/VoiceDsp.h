@@ -43,8 +43,9 @@ struct VdVad {
   float floor;
   uint8_t calib, state;
   uint32_t speechMs, silMs, waitMs;
+  uint16_t endMs;                           // сөз аяқталды деп санайтын тыныштық (мс)
 };
-static inline void vdInit(VdVad &v) { memset(&v, 0, sizeof(v)); }
+static inline void vdInit(VdVad &v) { memset(&v, 0, sizeof(v)); v.endMs = 1000; }
 static inline int vdStep(VdVad &v, float rms, int ms) {
   if (v.calib < 10) {                       // алғашқы ~160 мс: орта шуыл деңгейі (ең азын аламыз: сөйлеу ерте басталса да бұзбайды)
     v.floor = v.calib ? (rms < v.floor ? rms : v.floor) : rms;
@@ -58,7 +59,7 @@ static inline int vdStep(VdVad &v, float rms, int ms) {
     else { v.speechMs = 0; v.waitMs += ms; v.floor = v.floor * 0.97f + rms * 0.03f; }
   } else if (v.state == 1) {
     if (loud) v.silMs = 0;
-    else { v.silMs += ms; if (v.silMs >= 1000) v.state = 2; }
+    else { v.silMs += ms; if (v.silMs >= v.endMs) v.state = 2; }
   }
   return v.state;
 }
