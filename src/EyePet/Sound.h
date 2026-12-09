@@ -70,6 +70,9 @@ static QueueHandle_t sndQ = nullptr;
 static volatile bool sndAbort = false, sndNight = false, sndQuiet = false;   // sndQuiet: Мазаламау, тек дабыл мен таймер
 static volatile uint8_t sndVol = 55;     // 0..100
 static bool sndReady = false;
+static const int16_t *sndPcm = nullptr;            // дауыс жауабы (16 кГц моно PCM), PSRAM-да
+static volatile uint32_t sndPcmN = 0;
+static volatile bool sndPcmBusy = false;
 
 static esp_err_t sndCodecInit() {
   es8311_handle_t h = es8311_create(0, ES8311_ADDRRES_0);
@@ -215,15 +218,39 @@ static bool sndPlayMrr() {
   return true;
 }
 
+// Дайын PCM (дауыс жауабы) ойнату: моно 16 кГц -> стерео
+static void sndPlayPcm() {
+  const int16_t *p = sndPcm;
+  uint32_t n = sndPcmN;
+  float v = sndVol / 100.0f;
+  float gain = 1.2f * v * sqrtf(v) * (sndNight ? 0.75f : 1.0f);
+  const int CH = 128;
+  int16_t buf[CH * 2];
+  uint32_t i = 0;
+  while (i < n) {
+    if (sndAbort) break;
+    int m = (n - i < (uint32_t)CH) ? (int)(n - i) : CH;
+    for (int k = 0; k < m; k++, i++) {
+      int o = (int)(p[i] * gain);
+      if (o > 32767) o = 32767; else if (o < -32768) o = -32768;
+      buf[k * 2] = (int16_t)o;
+      buf[k * 2 + 1] = (int16_t)o;
+    }
+    sndI2s.write((uint8_t *)buf, (size_t)m * 4);
+  }
+  sndPcmBusy = false;
+}
 static void sndTask(void *) {
   SndItem it;
   for (;;) {
     if (xQueueReceive(sndQ, &it, portMAX_DELAY) != pdTRUE) continue;
     sndAbort = false;
-    if (sndVol == 0) continue;
+    if (sndVol == 0) { if (it.id == 100) sndPcmBusy = false; continue; }
     digitalWrite(SND_PIN_PA, HIGH);
     delay(15);
-    if (it.id < 0) {
+    if (it.id == 100) {
+      sndPlayPcm();
+    } else if (it.id < 0) {
       sndPlayNote(it.f0, it.f1, it.ms, it.amp);
     } else if (it.id == SND_PURR) {
       sndPlayPurr(2400);
@@ -267,6 +294,13 @@ static inline void soundNote(float f0, float f1, int ms, int amp) {
   if (!sndReady || sndQuiet) return;
   SndItem it = {-1, f0, f1, (uint16_t)ms, (uint8_t)amp};
   xQueueSend(sndQ, &it, 0);
+}
+static inline bool soundPcm(const int16_t *p, uint32_t n) {
+  if (!sndReady || sndQuiet || !p || !n) return false;
+  sndPcm = p; sndPcmN = n; sndPcmBusy = true;
+  SndItem it = {100, 0, 0, 0, 0};
+  if (xQueueSend(sndQ, &it, 0) != pdTRUE) { sndPcmBusy = false; return false; }
+  return true;
 }
 static inline void soundStop() {
   if (!sndReady) return;

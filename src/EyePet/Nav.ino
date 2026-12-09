@@ -304,6 +304,7 @@ int backDir(UiPage p) {
 }
 void onSwipe(uint32_t now, int dir) {
   lastAct = now;
+  if (voiceBusyUi()) { voiceTouch(now); return; }
   uiSwVx = dir == DIR_RIGHT ? 1 : (dir == DIR_LEFT ? -1 : 0);   // бет саусақпен бірге жылжиды
   uiSwVy = dir == DIR_DOWN ? 1 : (dir == DIR_UP ? -1 : 0);
   uiSwAt = now;

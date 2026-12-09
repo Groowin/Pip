@@ -55,7 +55,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.25.0-dev"
+#define FW_VERSION  "2.26.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -124,10 +124,13 @@ extern bool safeMode;              // қатарынан қате болса а�
 #include "MechClock.h"
 #include "WifiJoin.h"
 #include "ClockFaces.h"
+volatile uint8_t vcState = 0;       // дауыс: 0 бос, 1 тыңдау, 2 жіберу/ойлану, 3 жауапты ойнату
 volatile bool ntfyBusy = false;   // Wi-Fi сессиясы (ntfy/күнтізбе/бағам) жүріп жатыр (Wi-Fi радиосын бөліспеу үшін)
 #include "Setup.h"
 #include "Ota.h"
 #include "Skills.h"
+#include "VoiceDsp.h"
+#include "es7210.h"
 void showToast(const char *t, uint32_t now);
 uint8_t clockStyle = 0;            // 0 сандар, 1 + күні, 2 + секунд сызығы, 3 механикалық
 uint8_t homeMode = 0;              // басты бет: 0 Pip, 1 сағат (NVS "home"); сағат стилі 3..7 толық экранда
@@ -581,6 +584,7 @@ void drawHud(uint32_t now) {
 #if ENABLE_LINK
   if (bleEnabled) canvas->fillCircle(CANVAS_W / 2 - 10, 8, 4, phoneLink.connected ? face.colAcc : dim565(face.colAcc, 0.3f));
 #endif
+  if (vcState == 1) canvas->fillCircle(CANVAS_W / 2, 8, 4, UI_ORANGE);       // микрофон қосулы
   if (wifiEnabled) canvas->fillCircle(CANVAS_W / 2 + 10, 8, 4, wifiState == 1 ? face.colAcc : dim565(face.colAcc, 0.3f));
   if (pomoOn) {                                        // Pomodoro: қалған уақыт, жұқа прогресс сызығы, аяқталған сессиялар
     uint32_t rem = pomoEnd > now ? (pomoEnd - now) / 1000UL : 0;
@@ -856,14 +860,110 @@ void netDoRates() {
   } else rateErr = 2;
   http.end();
 }
+// ---------- Дауыс: микрофон (ES7210) -> сервер (Gemini) -> жауап + дыбыс ----------
+#define NETJ_VOICE 8
+#define VC_MAXS 160000UL                // жазу: 10 с (16 кГц)
+#define VC_BUFS 320000UL                // буфер: жазуға да, 20 с жауапқа да
+int16_t *vcBuf = nullptr;               // PSRAM
+volatile bool vcStop = false, vcRecDone = false, vcNetDone = false, vcSpeech = false, vcDrop = false;
+volatile uint32_t vcSamples = 0, vcLevel = 0, vcPlayN = 0;
+volatile int8_t vcErr = 0;
+uint8_t vcMode = 0;                     // 0 батырма, 1 қолсыз тыңдау (сервер «Пип» деп айтылғанын тексереді), 2 мәтін, 3 микрофон сынағы
+bool vcSendStarted = false, vcTts = true, vcListen = false;
+uint8_t vcMicCh = 2, vcGain = 6;        // арна: 0 сол, 1 оң, 2 екеуі; күшейту: 0..14 (х3 дБ)
+uint32_t vcT0 = 0, vcLastEnd = 0, vcLastSend = 0;
+char vcUrl[160] = "", vcKey[72] = "", vcAskText[160] = "", vcText[320] = "", vcCmds[304] = "", vcErrMsg[64] = "";
+float vcTest[2];
+int vcTestPk = 0;
+// Серверден бинарлық жауапты талдайды: PIPV | ver | flags | u16 мәтін | u16 команда | u32 pcm | мәтін | команда | pcm
+class VcSink : public Stream {
+ public:
+  uint8_t hdr[14];
+  uint8_t hn = 0;
+  uint32_t tl = 0, cl = 0, pl = 0, pos = 0;
+  bool ok = false;
+  size_t write(uint8_t c) override { return write(&c, 1); }
+  size_t write(const uint8_t *b, size_t n) override {
+    size_t i = 0;
+    while (i < n) {
+      if (hn < 14) {
+        hdr[hn++] = b[i++];
+        if (hn == 14) {
+          if (memcmp(hdr, "PIPV", 4) != 0) return 0;
+          tl = hdr[6] | (hdr[7] << 8); cl = hdr[8] | (hdr[9] << 8);
+          pl = hdr[10] | (hdr[11] << 8) | (hdr[12] << 16) | ((uint32_t)hdr[13] << 24);
+          vcText[0] = 0; vcCmds[0] = 0; vcPlayN = 0;
+          ok = true;
+        }
+        continue;
+      }
+      uint32_t end, off;
+      uint8_t *dst; uint32_t cap;
+      if (pos < tl) { end = tl; off = pos; dst = (uint8_t *)vcText; cap = sizeof(vcText) - 1; }
+      else if (pos < tl + cl) { end = tl + cl; off = pos - tl; dst = (uint8_t *)vcCmds; cap = sizeof(vcCmds) - 1; }
+      else if (pos < tl + cl + pl) { end = tl + cl + pl; off = pos - tl - cl; dst = (uint8_t *)vcBuf; cap = VC_BUFS * 2; }
+      else return n;                                       // артық байттар
+      size_t m = n - i; if (m > end - pos) m = end - pos;
+      if (off < cap) { size_t c = m; if (off + c > cap) c = cap - off; memcpy(dst + off, b + i, c); }
+      pos += m; i += m;
+    }
+    return n;
+  }
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  void finish() {
+    if (tl < sizeof(vcText)) vcText[tl] = 0; else vcText[sizeof(vcText) - 1] = 0;
+    if (cl < sizeof(vcCmds)) vcCmds[cl] = 0; else vcCmds[sizeof(vcCmds) - 1] = 0;
+    uint32_t got = pos > tl + cl ? pos - tl - cl : 0;
+    if (got > pl) got = pl;
+    if (got > VC_BUFS * 2) got = VC_BUFS * 2;
+    vcPlayN = got / 2;
+  }
+};
+void netDoVoice() {
+  vcErr = 0; vcErrMsg[0] = 0;
+  bool tls = strncmp(vcUrl, "https://", 8) == 0;
+  WiFiClientSecure sec;
+  WiFiClient plain;
+  if (tls) sec.setInsecure();                                      // кілт серверде тексеріледі; https ұсынылады
+  HTTPClient http;
+  http.setTimeout(25000);
+  http.setConnectTimeout(8000);
+  bool began = tls ? http.begin(sec, vcUrl) : http.begin(plain, vcUrl);
+  if (!began) { vcErr = 2; strlcpy(vcErrMsg, "сілтеме қате", sizeof(vcErrMsg)); vcNetDone = true; return; }
+  http.addHeader("Content-Type", "application/octet-stream");
+  http.addHeader("X-Pip-Key", vcKey);
+  http.addHeader("X-Pip-Mode", vcMode == 2 ? "text" : "audio");
+  http.addHeader("X-Pip-Gate", vcMode == 1 ? "1" : "0");
+  http.addHeader("X-Pip-Tts", vcTts ? "1" : "0");
+  http.addHeader("X-Pip-Tz", String((int)prefs.getShort("tzoff", 300)));
+  int code = (vcMode == 2) ? http.POST((uint8_t *)vcAskText, strlen(vcAskText)) : http.POST((uint8_t *)vcBuf, (size_t)vcSamples * 2);
+  if (code == 200) {
+    VcSink sk;
+    int w = http.writeToStream(&sk);
+    if (w < 0 || !sk.ok) { vcErr = 3; strlcpy(vcErrMsg, "жауап қате", sizeof(vcErrMsg)); }
+    else sk.finish();
+  } else if (code > 0) {
+    String b = http.getString();
+    vcErr = 2;
+    snprintf(vcErrMsg, sizeof(vcErrMsg), "%d", code);
+    if (b.length()) { strlcat(vcErrMsg, " ", sizeof(vcErrMsg)); u8cpy(vcErrMsg + strlen(vcErrMsg), b.c_str(), sizeof(vcErrMsg) - strlen(vcErrMsg)); }
+  } else { vcErr = 4; strlcpy(vcErrMsg, "серверге қосылмады", sizeof(vcErrMsg)); }
+  http.end();
+  vcNetDone = true;
+}
 void netTask(void *arg) {
   uint32_t jobs = (uint32_t)(uintptr_t)arg;
   String s = prefs.getString("wss", ""), p = prefs.getString("wsp", "");
-  if (!s.length() || !wifiJoin(s.c_str(), p.c_str())) { ntfyErr = 1; calErr = 1; rateErr = 1; }
-  else {
+  if (!s.length() || !wifiJoin(s.c_str(), p.c_str())) {
+    ntfyErr = 1; calErr = 1; rateErr = 1;
+    if (jobs & NETJ_VOICE) { vcErr = 1; strlcpy(vcErrMsg, "Wi-Fi қосылмады", sizeof(vcErrMsg)); vcNetDone = true; }
+  } else {
     if (jobs & NETJ_NTFY) netDoNtfy();
     if (jobs & NETJ_CAL) netDoCal();
     if (jobs & NETJ_RATE) netDoRates();
+    if (jobs & NETJ_VOICE) netDoVoice();
   }
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
@@ -888,7 +988,7 @@ void netTick(uint32_t now) {
 }
 // Келген хабарларды көрсету. Түнде карточка шықпайды: тек хабарлама санағышы өседі.
 void ntfyDeliver(uint32_t now) {
-  if (!ntfyQn || cardUntil > now) return;
+  if (!ntfyQn || cardUntil > now || vcState) return;
   uint8_t n = ntfyQn;
   NtfyMsg &m = ntfyQ[0];
   if (isNight() && m.prio < 4) {
@@ -1104,7 +1204,7 @@ void calTick(uint32_t now) {
   if (calShow && calAt && !calNew && cardUntil <= now) { calShow = false; showCal(now); }
   if (!timeSyncAt || safeMode) return;
   uint32_t ne = (uint32_t)time(nullptr);
-  bool busy = cardUntil > now || gameOn || ringing || breatheOn;
+  bool busy = cardUntil > now || gameOn || ringing || breatheOn || vcState;
   for (int i = 0; i < calN; i++) {
     CalEv &c = calEv[i];
     if (c.allDay || c.stage == 3) continue;
@@ -1145,6 +1245,214 @@ void calTick(uint32_t now) {
   calMornDay = today;
   prefs.putUInt("calmd", today);
   pushCard(k ? "Бүгін" : "Бағам", b, 0, 14, now);
+}
+// ---------- Дауыс: басқару ----------
+bool vcMicInit() {
+  audio_hal_codec_config_t cfg = {
+    .adc_input = AUDIO_HAL_ADC_INPUT_ALL,
+    .codec_mode = AUDIO_HAL_CODEC_MODE_ENCODE,
+    .i2s_iface = {
+      .mode = AUDIO_HAL_MODE_SLAVE,
+      .fmt = AUDIO_HAL_I2S_NORMAL,
+      .samples = AUDIO_HAL_16K_SAMPLES,
+      .bits = AUDIO_HAL_BIT_LENGTH_16BITS,
+    },
+  };
+  esp_err_t r = es7210_adc_init(&Wire, &cfg);
+  r |= es7210_adc_config_i2s(cfg.codec_mode, &cfg.i2s_iface);
+  r |= es7210_adc_set_gain((es7210_input_mics_t)(ES7210_INPUT_MIC1 | ES7210_INPUT_MIC2 | ES7210_INPUT_MIC3 | ES7210_INPUT_MIC4), (es7210_gain_value_t)vcGain);
+  r |= es7210_adc_ctrl_state(cfg.codec_mode, AUDIO_HAL_CTRL_START);
+  return r == ESP_OK;
+}
+void vcMicOff() { es7210_adc_ctrl_state(AUDIO_HAL_CODEC_MODE_ENCODE, AUDIO_HAL_CTRL_STOP); }
+// Жазу тапсырмасы: I2S-тен оқиды, VAD сөйлеу аяқталуын табады
+void voiceRecTask(void *) {
+  static int16_t st[512];
+  int16_t mono[256];
+  VdVad vad;
+  vdInit(vad);
+  uint32_t pos = 0;
+  uint8_t mode = vcMode;
+  uint64_t eL = 0, eR = 0;
+  uint32_t nT = 0;
+  int pk = 0;
+  bool ok = true;
+  vcSpeech = false; vcLevel = 0;
+  for (int d = 0; d < 22 && !vcStop; d++) sndI2s.readBytes((char *)st, sizeof(st));    // алғашқы ~350 мс: шырылдау мен ADC тұрақтануы
+  while (!vcStop) {
+    size_t got = sndI2s.readBytes((char *)st, sizeof(st));
+    if (got < sizeof(st)) { ok = false; break; }
+    int fr = (int)(got / 4);
+    if (mode == 3) {                                                                  // сынақ: сол/оң арна қуаты
+      for (int i = 0; i < fr; i++) {
+        int l = st[i * 2], r = st[i * 2 + 1];
+        eL += (int64_t)l * l; eR += (int64_t)r * r;
+        if (abs(l) > pk) pk = abs(l);
+        if (abs(r) > pk) pk = abs(r);
+      }
+      nT += fr;
+      if (nT >= 24000) break;
+      continue;
+    }
+    vdMono(st, fr, mono, vcMicCh);
+    float rms = vdRms(mono, fr);
+    vcLevel = (uint32_t)rms;
+    int s = vdStep(vad, rms, fr * 1000 / 16000);
+    vcSpeech = s >= 1;
+    if (pos + fr > VC_MAXS) break;                                                    // ең көбі 10 секунд
+    memcpy(vcBuf + pos, mono, (size_t)fr * 2);
+    pos += fr;
+    if (s == 0 && mode == 1 && pos >= 8000) { memmove(vcBuf, vcBuf + pos - 4800, 9600); pos = 4800; }   // қолсыз режим: 300 мс алдын ала жазба
+    if (s == 2) break;
+    if (s == 0 && mode != 1 && vad.waitMs > 6000) break;                               // ешкім сөйлемеді
+  }
+  if (vad.state == 2 && pos > 12000) pos -= 11200;                                     // соңғы тыныштықты қыс
+  if (mode == 3) {
+    vcTest[0] = nT ? sqrtf((float)((double)eL / nT)) : 0;
+    vcTest[1] = nT ? sqrtf((float)((double)eR / nT)) : 0;
+    vcTestPk = pk;
+  }
+  vcSamples = pos;
+  if (!ok) vcErr = 5;
+  vcRecDone = true;
+  vTaskDelete(NULL);
+}
+// код: 0 жақсы, 1 сілтеме жоқ, 2 Wi-Fi, 3 жад, 4 бос емес, 5 микрофон
+int voiceStart(uint32_t now, uint8_t mode) {
+  if (vcState) return 4;
+  if (mode != 3 && !vcUrl[0]) return 1;
+  if (mode != 3 && (!wifiEnabled || !prefs.getString("wss", "").length())) return 2;
+  if (!vcBuf) vcBuf = (int16_t *)ps_malloc((size_t)VC_BUFS * 2);
+  if (!vcBuf) return 3;
+  vcMode = mode; vcSendStarted = false; vcNetDone = false; vcDrop = false; vcErr = 0; vcSamples = 0; vcPlayN = 0;
+  vcSpeech = false; vcRecDone = false; vcStop = false; vcT0 = now;
+  if (mode != 1) {
+    uiCloseOverlays();
+    if (uiPage != UI_FACE) uiClose(now);
+    cardUntil = 0;
+    screenWake(now);
+    lastAct = now;
+  }
+  if (mode == 2) { vcState = 2; face.setMood(M_THINK, 20000, now); return 0; }
+  if (mode != 1) soundPlay(SND_PIP);
+  if (!vcMicInit()) { vcMicOff(); return 5; }
+  vcState = 1;
+  if (xTaskCreate(voiceRecTask, "vrec", 4096, NULL, 2, NULL) != pdPASS) { vcState = 0; vcMicOff(); return 3; }
+  if (mode != 1) face.setMood(M_CURIOUS, 15000, now);
+  return 0;
+}
+int voiceBegin(uint32_t now, uint8_t mode) {
+  int r = voiceStart(now, mode);
+  if (r == 1) showToast("Дауыс бапталмаған", now);
+  else if (r == 2) showToast("Дауысқа Wi-Fi керек", now);
+  else if (r == 3) showToast("Жад жетпейді", now);
+  else if (r == 5) showToast("Микрофон қосылмады", now);
+  return r;
+}
+bool voiceBusyUi() { return vcState >= 2 || (vcState == 1 && (vcMode != 1 || vcSpeech)); }
+void voiceTouch(uint32_t now) {                         // басу/батырма: тыңдауды аяқтау, ойлануды елемеу, ойнатуды тоқтату
+  lastAct = now;
+  if (vcState == 1) vcStop = true;
+  else if (vcState == 2) vcDrop = true;
+  else if (vcState == 3) soundStop();
+}
+void voiceFail(const char *msg, uint32_t now) {
+  char b[80];
+  snprintf(b, sizeof(b), "Дауыс: %s", msg);
+  showToast(b, now);
+  face.setMood(M_SAD, 2500, now);
+  reply.printf("EVT voice err %s\n", msg);
+  vcState = 0; vcLastEnd = now;
+}
+bool vcCmdOk(const char *c) {                    // серверден келген командаларға қатаң ақ тізім
+  if (!strncmp(c, "timer ", 6)) { for (const char *p = c + 6; *p; p++) if (*p < '0' || *p > '9') return false; return true; }
+  if (!strncmp(c, "mood ", 5)) { for (const char *p = c + 5; *p; p++) if (!(*p >= 'a' && *p <= 'z') && *p != ' ' && !(*p >= '0' && *p <= '9')) return false; return true; }
+  return !strcmp(c, "cal") || !strcmp(c, "rates");
+}
+void voiceDone(uint32_t now) {
+  for (char *p = vcText; *p; p++) if ((uint8_t)*p < 0x20) *p = ' ';
+  if (!vcText[0] && !vcCmds[0]) { vcState = 0; vcLastEnd = now; return; }       // «Пип»-ке арналмаған сөйлеу: үнсіз өтеді
+  bool showsOwn = false;
+  char *sp = nullptr;
+  for (char *c = strtok_r(vcCmds, "\n", &sp); c; c = strtok_r(nullptr, "\n", &sp)) {
+    if (!vcCmdOk(c)) continue;
+    if (!strcmp(c, "cal") || !strcmp(c, "rates")) showsOwn = true;
+    handleLine(String(c), now);
+  }
+  if (vcText[0]) {
+    int sec = (int)strlen(vcText) / 10 + 6; if (sec > 30) sec = 30;
+    if (!showsOwn) pushCard("Pip", vcText, 0, sec, now);
+    face.setMood(M_HAPPY, 3000, now);
+    reply.printf("EVT voice reply %s\n", vcText);
+  }
+  vcLastEnd = now;
+  if (vcPlayN && vcTts && soundPcm(vcBuf, vcPlayN)) vcState = 3; else vcState = 0;
+}
+void drawVoice(uint32_t now) {
+  uint16_t c = face.colAcc;
+  int cx = CANVAS_W / 2, cy = 120;
+  canvas->fillScreen(0);
+  if (vcState == 1) {
+    float lv = vcLevel / 3000.0f; if (lv > 1) lv = 1;
+    canvas->fillCircle(cx, cy, 36 + (int)(lv * 44), dim565(c, 0.22f));
+    canvas->fillCircle(cx, cy, 30, c);
+    canvas->drawCircle(cx, cy, 92 + (int)((now / 50) % 8), dim565(c, 0.3f));
+    kzDraw(canvas, KZ_M, cx, 220, vcSpeech ? "Тыңдап тұрмын" : "Айта бер", UI_WHITE, KZ_CENTER);
+  } else {
+    for (int k = 0; k < 3; k++) {
+      float a = now / 260.0f + k * 2.0944f;
+      canvas->fillCircle(cx + (int)(cosf(a) * 42), cy + (int)(sinf(a) * 42), k == 0 ? 10 : 7, k == 0 ? c : dim565(c, 0.5f));
+    }
+    kzDraw(canvas, KZ_M, cx, 220, "Ойланып жатырмын", UI_WHITE, KZ_CENTER);
+  }
+}
+void voiceTick(uint32_t now) {
+  if (vcState == 0) {                                   // қолсыз режим: тек зарядта, экран қосулы, түнде емес
+    if (!vcListen || !vcUrl[0] || !wifiEnabled || !(charging || usbIn) || !screenOn || aodOn || uiPage != UI_FACE || gameOn || ringing || breatheOn || cardUntil > now || isNight() || ntfyBusy) return;
+    if (now - vcLastEnd < 6000 || now < 20000) return;
+    voiceStart(now, 1);
+    return;
+  }
+  if (vcState == 1) {
+    if (vcMode != 1) lastAct = now;
+    else if (!vcListen || !(charging || usbIn) || !screenOn || aodOn || uiPage != UI_FACE || isNight()) vcStop = true;
+    if (!vcRecDone) return;
+    vcRecDone = false;
+    vcMicOff();
+    if (vcMode == 3) {
+      reply.printf("OK mictest L=%.0f R=%.0f peak=%d gain=%d ch=%d\n", vcTest[0], vcTest[1], vcTestPk, (int)vcGain, (int)vcMicCh);
+      showToast("Микрофон сынағы дайын", now);
+      vcState = 0; return;
+    }
+    if (vcErr == 5) { voiceFail("микрофон оқылмады", now); return; }
+    bool talk = vcSpeech && vcSamples >= 4800;
+    if (!talk || (vcMode == 1 && now - vcLastSend < 15000)) {
+      if (vcMode != 1) showToast("Дауыс естілмеді", now);
+      vcState = 0; vcLastEnd = now; return;
+    }
+    vdNormalize(vcBuf, vcSamples, 12000, 8);
+    vcState = 2; vcT0 = now; vcSendStarted = false;
+    if (vcMode != 1) face.setMood(M_THINK, 20000, now);
+    return;
+  }
+  if (vcState == 2) {
+    if (vcMode != 1) lastAct = now;
+    if (!vcSendStarted) {
+      if (!ntfyBusy && !otaBusy && wifiState != 1 && !wsOn) {
+        vcSendStarted = true; vcNetDone = false; vcLastSend = now;
+        ntfyBusy = true;
+        if (xTaskCreate(netTask, "net", 12288, (void *)(uintptr_t)NETJ_VOICE, 1, NULL) != pdPASS) { ntfyBusy = false; voiceFail("жад жетпейді", now); }
+      } else if (now - vcT0 > 25000) voiceFail("желі бос емес", now);
+      return;
+    }
+    if (!vcNetDone || ntfyBusy) return;
+    vcNetDone = false;
+    if (vcDrop) { vcState = 0; vcLastEnd = now; face.setMood(M_NORMAL, 100, now); return; }
+    if (vcErr) { voiceFail(vcErrMsg, now); return; }
+    voiceDone(now);
+    return;
+  }
+  if (vcState == 3 && !sndPcmBusy) { vcState = 0; vcLastEnd = now; }
 }
 void lifeTick(uint32_t now) {
   if (now - lastLifeTick < 1000) return;
@@ -1376,6 +1684,7 @@ void loadSettings() {
   clockStyle = prefs.getUChar("clk", 0) % 8;
   homeMode = prefs.getUChar("home", 0) % 2;
   dockMode = prefs.getUChar("dock", 1) % 2;
+  { String vu = prefs.getString("vurl", ""), vk = prefs.getString("vkey", ""); strlcpy(vcUrl, vu.c_str(), sizeof(vcUrl)); strlcpy(vcKey, vk.c_str(), sizeof(vcKey)); vcTts = prefs.getBool("vtts", true); vcListen = prefs.getBool("vlis", false); vcMicCh = prefs.getUChar("mch", 2); vcGain = prefs.getUChar("mgn", 6); }
   { String ic = prefs.getString("ics", ""); strlcpy(icsUrl, ic.c_str(), sizeof(icsUrl)); ratesOn = prefs.getBool("rts", false); calMornDay = prefs.getUInt("calmd", 0); }
   { String nt = prefs.getString("nft", ""); strlcpy(ntfyTopic, nt.c_str(), sizeof(ntfyTopic)); ntfySince = prefs.getUInt("nfs", 0); }
   tiltXs = prefs.getUChar("tsx", 1) ? 1.0f : -1.0f;
@@ -1688,7 +1997,7 @@ void handleLine(String line, uint32_t now) {
     else soundPlay(id);
     reply.printf("OK snd %d\n", id);
   } else if (line == "api") {
-    reply.printf("OK api 1 fw=%s caps=card,toast,mood,snd,timer,notif,remind,state,ntfy,home,dock,cal,rates\n", FW_VERSION);
+    reply.printf("OK api 1 fw=%s caps=card,toast,mood,snd,timer,notif,remind,state,ntfy,home,dock,cal,rates,voice\n", FW_VERSION);
   } else if (line.startsWith("toast ")) {
     String t = line.substring(6); t.trim();
     if (!t.length()) { reply.println("ERR toast"); return; }
@@ -1765,6 +2074,47 @@ void handleLine(String line, uint32_t now) {
     if (!wifiEnabled) { reply.println("ERR rates: Wi-Fi өшірулі"); return; }
     rateOnce = true; rateShow = true; rateNextAt = 0;
     reply.printf("OK rates fetching err=%d\n", (int)rateErr);
+  } else if (line.startsWith("set voice ")) {
+    String a = line.substring(10); a.trim();
+    if (a == "off") { vcUrl[0] = 0; vcKey[0] = 0; vcListen = false; prefs.putString("vurl", ""); prefs.putString("vkey", ""); prefs.putBool("vlis", false); reply.println("OK set voice off"); return; }
+    int sp = a.indexOf(' ');
+    String u = sp > 0 ? a.substring(0, sp) : String(""), k = sp > 0 ? a.substring(sp + 1) : String("");
+    k.trim();
+    bool okc = (u.startsWith("https://") || u.startsWith("http://")) && u.length() >= 12 && u.length() < sizeof(vcUrl) && k.length() >= 8 && k.length() < sizeof(vcKey);
+    for (unsigned i = 0; okc && i < u.length(); i++) { unsigned char c = (unsigned char)u[i]; if (c < 0x21 || c > 0x7e) okc = false; }
+    for (unsigned i = 0; okc && i < k.length(); i++) { char c = k[i]; if (!isalnum((unsigned char)c) && c != '_' && c != '-') okc = false; }
+    if (!okc) { reply.println("ERR voice: set voice <https://сервер/v1/voice> <кілт 8-64: a-z 0-9 _ ->"); return; }
+    strlcpy(vcUrl, u.c_str(), sizeof(vcUrl)); strlcpy(vcKey, k.c_str(), sizeof(vcKey));
+    prefs.putString("vurl", u); prefs.putString("vkey", k);
+    reply.println("OK set voice on");
+  } else if (line.startsWith("set tts ")) {
+    vcTts = line.substring(8).toInt() ? true : false; prefs.putBool("vtts", vcTts);
+    reply.printf("OK set tts %d\n", (int)vcTts);
+  } else if (line.startsWith("set listen ")) {
+    vcListen = line.substring(11).toInt() ? true : false; prefs.putBool("vlis", vcListen);
+    reply.printf("OK set listen %d\n", (int)vcListen);
+  } else if (line.startsWith("set mic ")) {
+    int ch = 2, g = 6;
+    if (sscanf(line.c_str() + 8, "%d %d", &ch, &g) < 1 || ch < 0 || ch > 2 || g < 0 || g > 14) { reply.println("ERR mic: set mic <0 сол|1 оң|2 екеуі> [күшейту 0-14]"); return; }
+    vcMicCh = (uint8_t)ch; vcGain = (uint8_t)g;
+    prefs.putUChar("mch", vcMicCh); prefs.putUChar("mgn", vcGain);
+    reply.printf("OK set mic %d %d\n", ch, g);
+  } else if (line == "voice") {
+    int r = voiceBegin(now, 0);
+    reply.printf(r ? "ERR voice %d\n" : "OK voice\n", r);
+  } else if (line == "voice stop") {
+    voiceTouch(now);
+    reply.println("OK voice stop");
+  } else if (line == "mictest") {
+    int r = voiceBegin(now, 3);
+    if (r) reply.printf("ERR mictest %d\n", r); else { showToast("Сөйле...", now); reply.println("OK mictest 1.5 с, сөйлеп тұр"); }
+  } else if (line.startsWith("ask ")) {
+    String t = line.substring(4); t.trim();
+    if (!t.length()) { reply.println("ERR ask"); return; }
+    u8cpy(vcAskText, t.c_str(), sizeof(vcAskText));
+    for (char *p = vcAskText; *p; p++) if ((uint8_t)*p < 0x20) *p = ' ';
+    int r = voiceBegin(now, 2);
+    reply.printf(r ? "ERR ask %d\n" : "OK ask\n", r);
   } else if (line.startsWith("set dock ")) {
     dockMode = line.substring(9).toInt() ? 1 : 0;
     prefs.putUChar("dock", dockMode);
@@ -1942,6 +2292,7 @@ void onPickUp(uint32_t now) {
 // Экранның қай жеріне басылғанына қарай әрекет
 void onTouch(uint32_t now, int x, int y) {
   lastAct = now;
+  if (voiceBusyUi()) { voiceTouch(now); return; }
   if (torchOn) { torchMode = (torchMode + 1) % 4; torchDirty = true; soundPlay(SND_TAP); return; }
   if (ringing) { stopRing(now); return; }
   if (breatheOn) { breatheOn = false; face.setMood(M_HAPPY, 1500, now); return; }
@@ -2414,7 +2765,8 @@ void buttonTick(uint32_t now) {
     }
   }
   uint8_t k = clickTake(bcn, bcAt, now);
-  if (k == 1) bootSingle(now); else if (k >= 2) petPip(now);
+  if (k && voiceBusyUi()) { voiceTouch(now); k = 0; }
+  if (k == 1) bootSingle(now); else if (k == 2) petPip(now); else if (k >= 3) voiceBegin(now, 0);       // 3 рет басу: Pip-пен сөйлесу
   // PWR (AXP2101 қысқа басу үзілісі)
   if (pmuOk && now - pwrPoll >= 40) {
     pwrPoll = now;
@@ -2424,6 +2776,7 @@ void buttonTick(uint32_t now) {
     if (sp) { lastAct = now; if (faceIdle(now)) clickFeed(pcn, pcAt, now); else { pcn = 0; pwrSingle(now); } }
   }
   k = clickTake(pcn, pcAt, now);
+  if (k && voiceBusyUi()) { voiceTouch(now); k = 0; }
   if (k == 1) pwrSingle(now); else if (k >= 2) pwrDouble(now);
 }
 
@@ -2453,6 +2806,7 @@ void loop() {
 
   gestUpdate(now);                               // басу, свайп, ұзақ басу (Nav.ino)
   buttonTick(now);
+  voiceTick(now);
   uiTimeout(now);
   readImu(now);
   readBattery(now);
@@ -2488,6 +2842,9 @@ void loop() {
       gameDraw(now);
     } else if (uiPage != UI_FACE) {
       uiDraw(now);
+    } else if (voiceBusyUi() && vcState != 3) {
+      drawVoice(now);
+      lastAct = now;
     } else if (cardUntil > now) {
       canvas->fillScreen(0);
       drawPushCard(now);

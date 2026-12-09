@@ -262,6 +262,39 @@
   </section>
 
   <section>
+    <h2>Дауыс</h2>
+    <p class="hint">Pip-пен сөйлесу: BOOT батырмасын үш рет бас, айт, Pip жауап береді (экранда және дыбыспен). Жауапты өз серверің береді (tools/voice), Gemini кілті сол жерде тұрады, Pip-те емес. Алдымен Wi-Fi бапталған болуы керек. Қолсыз режим (тек зарядта): Pip «Пип» деп айтқаныңды тыңдайды, бірақ микрофон әрдайым қосулы болады, сөйлеу серверге кетеді; экранда жоғарыда қызғылт сары нүкте жанады.</p>
+    <div class="row">
+      <input id="vUrl" type="text" placeholder="https://…/v1/voice" spellcheck="false" autocomplete="off" />
+    </div>
+    <div class="row">
+      <input id="vKey" type="password" placeholder="сервер кілті (PIP_KEY)" spellcheck="false" autocomplete="off" />
+    </div>
+    <div class="row">
+      <button id="btnVoiceOn" disabled>Сақтау</button>
+      <button id="btnVoiceOff" disabled>Өшіру</button>
+      <button id="btnVoiceGo" disabled>Сөйлесу</button>
+      <button id="btnMicTest" disabled>Микрофонды сынау</button>
+    </div>
+    <div class="row">
+      <label for="sTts">Дауыспен жауап:</label>
+      <select id="sTts" disabled><option value="1" selected>қосулы</option><option value="0">тек мәтін</option></select>
+      <label for="sListen">Қолсыз режим:</label>
+      <select id="sListen" disabled><option value="0" selected>өшірулі</option><option value="1">зарядта «Пип» деп тыңдау</option></select>
+    </div>
+    <div class="row">
+      <label for="sMicCh">Микрофон:</label>
+      <select id="sMicCh" disabled><option value="2" selected>екеуі</option><option value="0">сол</option><option value="1">оң</option></select>
+      <label for="sMicGain">Күшейту:</label>
+      <select id="sMicGain" disabled><option value="0">0 дБ</option><option value="3">9 дБ</option><option value="6" selected>18 дБ</option><option value="9">27 дБ</option><option value="12">34 дБ</option></select>
+    </div>
+    <div class="row">
+      <input id="vAsk" type="text" placeholder="мәтінмен сұрау (микрофонсыз сынау)" />
+      <button id="btnAsk" disabled>Жіберу</button>
+    </div>
+  </section>
+
+  <section>
     <h2>Хабарлама белгісі (сынақ)</h2>
     <div class="row">
       <button id="btnN3" disabled>3 хабарлама</button>
@@ -285,7 +318,7 @@ const RXC = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";   // телефон -> Pip
 const TXC = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";   // Pip -> телефон (notify)
 const $ = (id) => document.getElementById(id);
 const CTRL = ["btnTime","btnWx","btnFxOn","btnFxOff","btnBleOff","btnWifiOn","btnWifiOff","btnRadio",
-              "btnWifiSave","btnWifiSync","btnWifiForget","sOff","sAod","btnLife","btnTimer","btnTimerOff","btnAlarm","btnAlarmOff","btnBreathe","btnStop","sAcc","sClk","sRem","sHome","sDock","btnNtfyNew","btnNtfyOn","btnNtfyOff","btnIcsOn","btnIcsOff","btnCal","sRates","btnRates","btnPomo","btnPomoOff","vol","sndSel","btnSnd","btnN3","btnN0","btnHello","btnDisc"];
+              "btnWifiSave","btnWifiSync","btnWifiForget","sOff","sAod","btnLife","btnTimer","btnTimerOff","btnAlarm","btnAlarmOff","btnBreathe","btnStop","sAcc","sClk","sRem","sHome","sDock","btnNtfyNew","btnNtfyOn","btnNtfyOff","btnIcsOn","btnIcsOff","btnCal","sRates","btnRates","btnVoiceOn","btnVoiceOff","btnVoiceGo","btnMicTest","sTts","sListen","sMicCh","sMicGain","btnAsk","btnPomo","btnPomoOff","vol","sndSel","btnSnd","btnN3","btnN0","btnHello","btnDisc"];
 let dev = null, rx = null, tx = null, queue = Promise.resolve(), inbuf = "";
 
 function log(msg, cls) {
@@ -307,7 +340,7 @@ function send(line) {                       // жолдарды кезекпен
   queue = queue.then(async () => {
     if (!rx) throw new Error("қосылмаған");
     const data = new TextEncoder().encode(line + "\n");
-    log("> " + (/^set ical /.test(line) ? "set ical ••••" : line.length > 90 ? line.slice(0, 90) + "…" : line), "out");
+    log("> " + (/^set (ical|voice) /.test(line) ? "set ••••" : line.length > 90 ? line.slice(0, 90) + "…" : line), "out");
     for (let i = 0; i < data.length; i += 120) {
       const part = data.slice(i, i + 120);
       if (rx.writeValueWithResponse) await rx.writeValueWithResponse(part);
@@ -474,6 +507,15 @@ $("btnIcsOff").onclick = () => { send("set ical off"); };
 $("btnCal").onclick = () => send("cal");
 $("sRates").onchange = () => send("set rates " + $("sRates").value);
 $("btnRates").onclick = () => send("rates");
+$("btnVoiceOn").onclick = () => { const u = $("vUrl").value.trim(), k = $("vKey").value.trim(); if (!u || !k) return; store.set("vurl", u); store.set("vkey", k); send("set voice " + u + " " + k); };
+$("btnVoiceOff").onclick = () => send("set voice off");
+$("btnVoiceGo").onclick = () => send("voice");
+$("btnMicTest").onclick = () => send("mictest");
+$("sTts").onchange = () => send("set tts " + $("sTts").value);
+$("sListen").onchange = () => send("set listen " + $("sListen").value);
+const micSend = () => send("set mic " + $("sMicCh").value + " " + $("sMicGain").value);
+$("sMicCh").onchange = micSend; $("sMicGain").onchange = micSend;
+$("btnAsk").onclick = () => { const t = $("vAsk").value.trim(); if (t) send("ask " + t); };
 $("icsUrl").addEventListener("change", () => store.set("ics", $("icsUrl").value.trim()));
 $("sAcc").onchange = () => send("acc " + $("sAcc").value);
 $("btnN3").onclick = () => send("notif 3");
@@ -551,7 +593,7 @@ $("pass").addEventListener("input", () => store.set("pass", $("pass").value));
 
 (function init() {
   try { $("city").value = localStorage.getItem("pip.city") || ""; } catch (e) {}
-  $("ntfyTopic").value = store.get("ntfy"); ntfyShow(); $("icsUrl").value = store.get("ics");
+  $("ntfyTopic").value = store.get("ntfy"); ntfyShow(); $("icsUrl").value = store.get("ics"); $("vUrl").value = store.get("vurl"); $("vKey").value = store.get("vkey");
   $("vName").value = store.get("name"); $("vLink").value = store.get("qr"); $("ssid").value = store.get("ssid"); $("pass").value = store.get("pass");
   vRefresh();
   setUi(false, "Қосылмаған");
