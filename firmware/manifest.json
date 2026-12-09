@@ -1,7 +1,7 @@
 {
   "name": "EyePet",
-  "version": "2.32.1-dev",
-  "build": 54,
+  "version": "2.32.2-dev",
+  "build": 55,
   "new_install_prompt_erase": false,
   "builds": [
     {
