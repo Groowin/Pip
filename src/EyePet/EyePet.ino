@@ -56,7 +56,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.31.0-dev"
+#define FW_VERSION  "2.31.1-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -1509,10 +1509,10 @@ bool assistTry(uint32_t now) {                       // дауыс/шақыру 
 void assistGo(uint32_t now) {
   if (pkeyOn) {
     if (assistTry(now)) return;
-    // Жұптасу көмекшісі: қай жерде тұрғанын айтады
-    const char *why = phoneLink.conns ? "Link беті қосулы, бірақ телефон жұптаспаған.\n" : "Телефон әлі қосылмаған.\n";
-    char b[190];
-    snprintf(b, sizeof(b), "%sТелефон: Баптау → Bluetooth → «EyePet» → Жұптасу. Содан кейін Google-ды қайта бас.", why);
+    // Жұптасу көмекшісі: нақты қай жерде тұрғанын айтады
+    char b[200];                                      // карточка мәтіні ≤ 199 байт (қазақ әрпі = 2 байт)
+    if (phoneLink.conns) snprintf(b, sizeof(b), "Телефон Pip-ті қоспаған. Телефоннан «EyePet» ұмыт та, Bluetooth баптауынан қайта жұптас.");
+    else snprintf(b, sizeof(b), "Баптау → Bluetooth → «EyePet» → Жұптасу. Содан кейін Google-ды қайта бас.");
     pushCard("Телефонмен жұптас", b, face.colAcc, 20, now);
     return;
   }
