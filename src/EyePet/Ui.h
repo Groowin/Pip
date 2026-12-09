@@ -211,7 +211,7 @@ template <class G> static inline void uiDrawCal(G *g, const UiCtx &u) {
     char n[4]; snprintf(n, sizeof(n), "%d", d);
     if (today) g->fillCircle(cx, cy - 1, 13, u.c);
     kzDraw(g, KZ_S, cx, cy - 9, n, today ? UI_RGB(8, 12, 14) : (c >= 5 ? dim565(UI_ORANGE, 0.85f) : UI_WHITE), KZ_CENTER);
-    if (u.calMask & (1UL << d)) g->fillCircle(cx, cy + 11, 2, today ? UI_RGB(8, 12, 14) : UI_ORANGE);
+    if (u.calMask & (1UL << d)) g->fillCircle(cx, cy + 14, 2, UI_ORANGE);
   }
   if (!u.timeOk) kzDraw(g, KZ_S, UI_W / 2, 270, "Уақыт белгісіз: телефонмен қос", UI_ORANGE, KZ_CENTER);
 }
