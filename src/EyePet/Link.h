@@ -43,13 +43,16 @@ class Link : public BLEServerCallbacks, public BLECharacteristicCallbacks {
     BLE2902 *d = (BLE2902 *)hidInput->getDescriptorByUUID(BLEUUID((uint16_t)0x2902));
     return d && d->getNotifications();
   }
+  // Пернені әрқашан жібереміз (қосылым болса): Android бір ACL байланысын Link бетімен бөліседі және жазылым күйі
+  // жоғалуы мүмкін, ал жазылған телефон бұл хабарды алады. Қайтарған мән: жазылым расталды ма.
   bool voiceKey() {
-    if (!hidReady()) return false;
+    if (!hidInput || conns == 0) return false;
+    bool sure = hidReady();
     uint8_t on[2] = {0xCF, 0x00}, off[2] = {0x00, 0x00};
     hidInput->setValue(on, 2); hidInput->notify();
     delay(120);
     hidInput->setValue(off, 2); hidInput->notify();
-    return true;
+    return sure;
   }
 
   void begin(const char *name) {

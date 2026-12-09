@@ -56,7 +56,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.32.1-dev"
+#define FW_VERSION  "2.32.2-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -1502,7 +1502,7 @@ void drawVoice(uint32_t now) {
 bool assistTry(uint32_t now) {                       // дауыс/шақыру сөзі: үнсіз, сәтсіз болса тек тост
   bool ok = phoneLink.voiceKey();
   face.setMood(ok ? M_CURIOUS : M_SAD, 2500, now);
-  showToast(ok ? "Google шақырылды" : "Телефон жұптасқан жоқ", now);
+  showToast(ok ? "Google шақырылды" : (phoneLink.conns ? "Жіберілді: ашылмаса қайта жұптас" : "Телефон жұптасқан жоқ"), now);
   reply.printf("EVT phone %d\n", (int)ok);
   return ok;
 }
