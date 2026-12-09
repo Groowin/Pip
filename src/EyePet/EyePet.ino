@@ -56,7 +56,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.30.0-dev"
+#define FW_VERSION  "2.30.1-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -1394,6 +1394,16 @@ void voiceRecTask(void *) {
   vTaskDelete(NULL);
 }
 // код: 0 жақсы, 1 сілтеме жоқ, 2 Wi-Fi, 3 жад, 4 бос емес, 5 микрофон
+const char *voiceErrText(int r) {
+  switch (r) {
+    case 1: return "дауыс сервері бапталмаған (Link → Дауыс)";
+    case 2: return "Wi-Fi бапталмаған не өшірулі";
+    case 3: return "жад жетпейді";
+    case 4: return "микрофон бос емес, кейін қайтала";
+    case 5: return "микрофон қосылмады";
+    default: return "қате";
+  }
+}
 int voiceStart(uint32_t now, uint8_t mode) {
   if (vcState) {                                         // фондық тыңдауды үзіп, жаңа режимді кейін бастаймыз
     if (vcState == 1 && (vcMode == 1 || vcMode == 4) && mode != 1 && mode != 4) { vcPending = (int8_t)mode; vcStop = true; return 0; }
@@ -2245,7 +2255,7 @@ void handleLine(String line, uint32_t now) {
   } else if (line == "wake enroll") {
     int r = voiceBegin(now, 5);
     if (!r) showToast("Сөзді 5 рет айт", now);
-    reply.printf(r ? "ERR wake %d\n" : "OK wake enroll: сөзді 5 рет айт\n", r);
+    if (r) reply.printf("ERR wake: %s\n", voiceErrText(r)); else reply.println("OK wake enroll: сөзді 5 рет айт");
   } else if (line == "wake clear") {
     wakeClear();
     reply.println("OK wake clear");
@@ -2288,20 +2298,20 @@ void handleLine(String line, uint32_t now) {
     reply.printf("OK set mic %d %d\n", ch, g);
   } else if (line == "voice") {
     int r = voiceBegin(now, 0);
-    reply.printf(r ? "ERR voice %d\n" : "OK voice\n", r);
+    if (r) reply.printf("ERR voice: %s\n", voiceErrText(r)); else reply.println("OK voice");
   } else if (line == "voice stop") {
     voiceTouch(now);
     reply.println("OK voice stop");
   } else if (line == "mictest") {
     int r = voiceBegin(now, 3);
-    if (r) reply.printf("ERR mictest %d\n", r); else { showToast("Сөйле...", now); reply.println("OK mictest 1.5 с, сөйлеп тұр"); }
+    if (r) reply.printf("ERR mictest: %s\n", voiceErrText(r)); else { showToast("Сөйле...", now); reply.println("OK mictest 1.5 с, сөйлеп тұр"); }
   } else if (line.startsWith("ask ")) {
     String t = line.substring(4); t.trim();
     if (!t.length()) { reply.println("ERR ask"); return; }
     u8cpy(vcAskText, t.c_str(), sizeof(vcAskText));
     for (char *p = vcAskText; *p; p++) if ((uint8_t)*p < 0x20) *p = ' ';
     int r = voiceBegin(now, 2);
-    reply.printf(r ? "ERR ask %d\n" : "OK ask\n", r);
+    if (r) reply.printf("ERR ask: %s\n", voiceErrText(r)); else reply.println("OK ask");
   } else if (line.startsWith("set dock ")) {
     dockMode = line.substring(9).toInt() ? 1 : 0;
     prefs.putUChar("dock", dockMode);
