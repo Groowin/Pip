@@ -56,7 +56,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.29.1-dev"
+#define FW_VERSION  "2.30.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -1489,12 +1489,21 @@ void drawVoice(uint32_t now) {
   }
 }
 // Телефондағы Google көмекшісін шақыру (Bluetooth пернесі) немесе Pip серверіне сөйлесу
+bool assistTry(uint32_t now) {                       // дауыс/шақыру сөзі: үнсіз, сәтсіз болса тек тост
+  bool ok = phoneLink.voiceKey();
+  face.setMood(ok ? M_CURIOUS : M_SAD, 2500, now);
+  showToast(ok ? "Google шақырылды" : "Телефон жұптасқан жоқ", now);
+  reply.printf("EVT phone %d\n", (int)ok);
+  return ok;
+}
 void assistGo(uint32_t now) {
   if (pkeyOn) {
-    bool ok = phoneLink.voiceKey();
-    face.setMood(ok ? M_CURIOUS : M_SAD, 2500, now);
-    showToast(ok ? "Google шақырылды" : "Телефон: Bluetooth → EyePet жұптас", now);
-    reply.printf("EVT phone %d\n", (int)ok);
+    if (assistTry(now)) return;
+    // Жұптасу көмекшісі: қай жерде тұрғанын айтады
+    const char *why = phoneLink.conns ? "Link беті қосулы, бірақ телефон жұптаспаған.\n" : "Телефон әлі қосылмаған.\n";
+    char b[190];
+    snprintf(b, sizeof(b), "%sТелефон: Баптау → Bluetooth → «EyePet» → Жұптасу. Содан кейін Google-ды қайта бас.", why);
+    pushCard("Телефонмен жұптас", b, face.colAcc, 20, now);
     return;
   }
   if (vcUrl[0]) { voiceBegin(now, 0); return; }
@@ -1561,7 +1570,7 @@ void voiceTick(uint32_t now) {
     vcMicOff();
     if (vcMode == 4) {
       vcState = 0; vcLastEnd = now;
-      if (wkHit) { wkHit = false; reply.printf("EVT wake hit d=%.2f\n", wkLastD); assistGo(now); }
+      if (wkHit) { wkHit = false; reply.printf("EVT wake hit d=%.2f\n", wkLastD); if (pkeyOn) assistTry(now); else assistGo(now); }
       return;
     }
     if (vcMode == 5) { vcState = 0; vcLastEnd = now; wakeFinishEnroll(now); return; }
@@ -2228,9 +2237,12 @@ void handleLine(String line, uint32_t now) {
     reply.printf("OK set phonekey %d (қайта қосылады; телефонның Bluetooth баптауында EyePet-пен жұптас)\n", (int)on);
     delay(300);
     ESP.restart();
+  } else if (line == "phone forget") {
+    int n = phoneLink.forgetBonds();
+    reply.printf("OK phone forget %d (телефоннан да EyePet-ті «Ұмыт», содан кейін қайта жұптас)\n", n);
   } else if (line == "phone") {
     bool ok = phoneLink.voiceKey();
-    reply.printf("OK phone key=%d conns=%d notify=%d hid=%d\n", (int)ok, (int)phoneLink.conns, (int)phoneLink.hidReady(), (int)pkeyOn);
+    reply.printf("OK phone key=%d conns=%d notify=%d bonds=%d hid=%d\n", (int)ok, (int)phoneLink.conns, (int)phoneLink.hidReady(), phoneLink.bonds(), (int)pkeyOn);
   } else if (line == "wake") {
     reply.printf("OK wake mode=%d n=%d thr=%.2f scale=%.2f last=%.2f debug=%d busy=%d\n", (int)wkMode, (int)wkN, wkThr, wkScale, wkLastD, (int)wkDebug, (int)vcState);
   } else if (line == "wake enroll") {

@@ -271,6 +271,7 @@
       <button id="btnPkOn" disabled>Телефон пернесін қосу</button>
       <button id="btnPkOff" disabled>Өшіру</button>
       <button id="btnPkTest" disabled>Сынау</button>
+      <button id="btnPkForget" disabled>Жұптасуды ысыру</button>
     </div>
     <p class="hint"><b>«Эдит».</b> «Жаттықтыру» басып, сөзді 5 рет айт. Кейін Pip естісе, Google-ды шақырады. Pip-тегі «Эдит» қолданбасы тыңдауды ауыстырады. «Тек зарядта» — микрофон зарядта қосулы.</p>
     <div class="row">
@@ -343,7 +344,7 @@ const RXC = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";   // телефон -> Pip
 const TXC = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";   // Pip -> телефон (notify)
 const $ = (id) => document.getElementById(id);
 const CTRL = ["btnTime","btnWx","btnFxOn","btnFxOff","btnBleOff","btnWifiOn","btnWifiOff","btnRadio",
-              "btnWifiSave","btnWifiSync","btnWifiForget","btnAutoTime","btnWifiScan","sOff","sAod","btnLife","btnTimer","btnTimerOff","btnAlarm","btnAlarmOff","btnBreathe","btnStop","sAcc","sClk","sRem","sHome","sDock","btnNtfyNew","btnNtfyOn","btnNtfyOff","btnIcsOn","btnIcsOff","btnCal","sRates","btnRates","btnVoiceOn","btnVoiceOff","btnVoiceGo","btnMicTest","sTts","sListen","sMicCh","sMicGain","btnAsk","btnPkOn","btnPkOff","btnPkTest","btnWkEnroll","btnWkClear","btnWkStat","sWake","sWkThr","btnPomo","btnPomoOff","vol","sndSel","btnSnd","btnN3","btnN0","btnHello","btnDisc"];
+              "btnWifiSave","btnWifiSync","btnWifiForget","btnAutoTime","btnWifiScan","sOff","sAod","btnLife","btnTimer","btnTimerOff","btnAlarm","btnAlarmOff","btnBreathe","btnStop","sAcc","sClk","sRem","sHome","sDock","btnNtfyNew","btnNtfyOn","btnNtfyOff","btnIcsOn","btnIcsOff","btnCal","sRates","btnRates","btnVoiceOn","btnVoiceOff","btnVoiceGo","btnMicTest","sTts","sListen","sMicCh","sMicGain","btnAsk","btnPkOn","btnPkOff","btnPkTest","btnPkForget","btnWkEnroll","btnWkClear","btnWkStat","sWake","sWkThr","btnPomo","btnPomoOff","vol","sndSel","btnSnd","btnN3","btnN0","btnHello","btnDisc"];
 let dev = null, rx = null, tx = null, queue = Promise.resolve(), inbuf = "";
 
 function log(msg, cls) {
@@ -543,6 +544,7 @@ $("btnRates").onclick = () => send("rates");
 $("btnPkOn").onclick = () => send("set phonekey 1");
 $("btnPkOff").onclick = () => send("set phonekey 0");
 $("btnPkTest").onclick = () => send("phone");
+$("btnPkForget").onclick = () => send("phone forget");
 $("btnWkEnroll").onclick = () => send("wake enroll");
 $("btnWkClear").onclick = () => send("wake clear");
 $("btnWkStat").onclick = () => send("wake");

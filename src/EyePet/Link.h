@@ -43,6 +43,19 @@ class Link : public BLEServerCallbacks, public BLECharacteristicCallbacks {
     BLE2902 *d = (BLE2902 *)hidInput->getDescriptorByUUID(BLEUUID((uint16_t)0x2902));
     return d && d->getNotifications();
   }
+  // Телефон жұптасу тізімін тазалау (жұптасу бұзылса: телефоннан «Ұмыту» + осы)
+  int forgetBonds() {
+    int n = esp_ble_get_bond_device_num();
+    if (n <= 0) return 0;
+    esp_ble_bond_dev_t *list = (esp_ble_bond_dev_t *)malloc(sizeof(esp_ble_bond_dev_t) * n);
+    if (!list) return -1;
+    int k = n;
+    esp_ble_get_bond_device_list(&k, list);
+    for (int i = 0; i < k; i++) esp_ble_remove_bond_device(list[i].bd_addr);
+    free(list);
+    return k;
+  }
+  int bonds() { return inited ? esp_ble_get_bond_device_num() : 0; }
   bool voiceKey() {
     if (!hidReady()) return false;
     uint8_t on[2] = {0xCF, 0x00}, off[2] = {0x00, 0x00};
