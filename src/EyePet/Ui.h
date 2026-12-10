@@ -37,8 +37,8 @@ enum {
   UA_AL_HU = 122, UA_AL_HD = 123, UA_AL_MU = 124, UA_AL_MD = 125, UA_AL_TG = 126, UA_POWER = 127, UA_CAL_PREV = 128, UA_CAL_NEXT = 129
 };
 
-enum { APP_ASSIST, APP_WAKE, APP_CAL, APP_TORCH, APP_CALC, APP_STEPS, APP_ALARM, APP_SW, APP_CLOCK, APP_WEATHER, APP_FOCUS, APP_TIMER, APP_BREATHE, APP_GAME, APP_STATS, APP_CARD, APP_SYSTEM, APP_SENSOR, APP_SETTINGS, APP_WIFI, APP_UPDATE, APP_N };
-static const char *const UI_APP_NAME[APP_N] = {"Google", "Эдит", "Күнтізбе", "Фонарь", "Есептеуіш", "Қадам", "Оятқыш", "Хроно", "Сағат", "Ауа райы", "Фокус", "Таймер", "Тыныс", "Ойын", "Есеп", "Визитка", "Жүйе", "Сенсор", "Баптау", "Wi-Fi", "Жаңарту"};
+enum { APP_ASSIST, APP_CAL, APP_ALARM, APP_TIMER, APP_FOCUS, APP_WEATHER, APP_TORCH, APP_CALC, APP_SW, APP_STEPS, APP_BREATHE, APP_GAME, APP_CLOCK, APP_STATS, APP_CARD, APP_WAKE, APP_SENSOR, APP_SYSTEM, APP_SETTINGS, APP_WIFI, APP_UPDATE, APP_N };
+static const char *const UI_APP_NAME[APP_N] = {"Google", "Күнтізбе", "Оятқыш", "Таймер", "Фокус", "Ауа райы", "Фонарь", "Есептеуіш", "Хроно", "Қадам", "Тыныс", "Ойын", "Сағат", "Есеп", "Визитка", "Эдит", "Сенсор", "Жүйе", "Баптау", "Wi-Fi", "Жаңарту"};
 static const char *const UI_DOW[7] = {"Жексенбі", "Дүйсенбі", "Сейсенбі", "Сәрсенбі", "Бейсенбі", "Жұма", "Сенбі"};
 static const char *const UI_MON[12] = {"қаңтар", "ақпан", "наурыз", "сәуір", "мамыр", "маусым", "шілде", "тамыз", "қыркүйек", "қазан", "қараша", "желтоқсан"};
 static const char *const UI_ACC[7] = {"Жоқ", "Көзілдірік", "Қас", "Қалпақ", "Құлаққап", "Антенна", "Бант"};
@@ -144,8 +144,7 @@ template <class G> static inline void uiBlit(G *g, int x, int y, const uint16_t 
   }
 }
 static const uint16_t *const UI_APP_ICON[APP_N] = {
-  APPICON_ASSIST, APPICON_WAKE, APPICON_CAL, APPICON_TORCH, APPICON_CALC, APPICON_STEPS, APPICON_ALARM, APPICON_SW, APPICON_CLOCK, APPICON_WEATHER, APPICON_FOCUS, APPICON_TIMER, APPICON_BREATHE,
-  APPICON_GAME, APPICON_STATS, APPICON_CARD, APPICON_SYSTEM, APPICON_SENSOR, APPICON_SETTINGS, APPICON_WIFI, APPICON_UPDATE};
+  APPICON_ASSIST, APPICON_CAL, APPICON_ALARM, APPICON_TIMER, APPICON_FOCUS, APPICON_WEATHER, APPICON_TORCH, APPICON_CALC, APPICON_SW, APPICON_STEPS, APPICON_BREATHE, APPICON_GAME, APPICON_CLOCK, APPICON_STATS, APPICON_CARD, APPICON_WAKE, APPICON_SENSOR, APPICON_SYSTEM, APPICON_SETTINGS, APPICON_WIFI, APPICON_UPDATE};
 template <class G> static inline void uiDrawLauncher(G *g, const UiCtx &u) {
   uiTitle(g, u, "Қолданбалар");
   int base = u.launchPage * 6;
