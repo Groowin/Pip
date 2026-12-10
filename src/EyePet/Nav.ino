@@ -11,6 +11,7 @@ struct Gest {
 int launchPage = 0;
 int8_t uiSwVx = 0, uiSwVy = 0;
 uint32_t uiSwAt = 0;
+uint32_t appBackAt = 0;                              // соңғы қолданба тізімнен ашылған уақыт: свайппен тізімге қайтамыз
 static uint16_t *trA = nullptr, *trB = nullptr;
 uint32_t uiLastAct = 0;
 uint8_t volBeforeMute = 55;
@@ -172,6 +173,7 @@ void menuTap(uint32_t now, int cx, int cy) {
   if (a >= UA_APP0 && a < UA_APP0 + APP_N) {
     int app = a - UA_APP0;
     soundPlay(SND_TAP);
+    appBackAt = now;
     switch (app) {
       case APP_ASSIST: uiClose(now); assistGo(now); break;
       case APP_WAKE:
@@ -321,17 +323,22 @@ int backDir(UiPage p) {
     default: return DIR_RIGHT;                       // Баптау, Жүйе, таңдау беттері
   }
 }
+bool appBack(uint32_t now, int dir) {               // қолданбадан солға/оңға свайп = қолданбалар тізіміне қайту
+  if ((dir == DIR_LEFT || dir == DIR_RIGHT) && appBackAt && now - appBackAt < 180000UL) { appBackAt = 0; uiPage = UI_LAUNCH; uiLastAct = now; soundPlay(SND_TAP); return true; }
+  return false;
+}
 void onSwipe(uint32_t now, int dir) {
   lastAct = now;
   if (voiceBusyUi()) { voiceTouch(now); return; }
   uiSwVx = dir == DIR_RIGHT ? 1 : (dir == DIR_LEFT ? -1 : 0);   // бет саусақпен бірге жылжиды
   uiSwVy = dir == DIR_DOWN ? 1 : (dir == DIR_UP ? -1 : 0);
   uiSwAt = now;
-  if (torchOn) { torchStop(now); return; }
+  if (torchOn) { torchStop(now); appBack(now, dir); return; }
   if (ringing) { stopRing(now); return; }
-  if (gameOn) { if (gend - now <= 19200UL) gameEnd(now); return; }   // сырғытып та шығуға болады
+  if (gameOn) { if (gend - now <= 19200UL) { gameEnd(now); appBack(now, dir); } return; }   // сырғытып та шығуға болады
   if (uiPage == UI_FACE) {
-    if (qrUntil > now || statsUntil > now || weatherUntil > now || cardUntil > now || breatheOn) { uiCloseOverlays(); return; }
+    if (qrUntil > now || statsUntil > now || weatherUntil > now || cardUntil > now || breatheOn) { uiCloseOverlays(); appBack(now, dir); return; }
+    appBackAt = 0;
     openByDir(dir, now);
     return;
   }
@@ -343,7 +350,7 @@ void onSwipe(uint32_t now, int dir) {
     else openByDir(dir, now);
     return;
   }
-  if (dir == backDir(uiPage)) {
+  if (dir == backDir(uiPage) || (backDir(uiPage) == DIR_RIGHT && dir == DIR_LEFT)) {   // қолданбада солға да, оңға да свайп = артқа
     if (uiPage == UI_UPDATE && otaState == OTA_DOWN) return;
     if (uiPage == UI_SYSTEM || uiPage == UI_SENSOR || uiPage == UI_CALC || uiPage == UI_SW || uiPage == UI_STEPS || uiPage == UI_ALARM || uiPage == UI_CAL || uiPage == UI_UPDATE || uiPage == UI_WIFISETUP || uiPage == UI_PICK_TIMER || uiPage == UI_PICK_POMO) { uiPage = UI_LAUNCH; soundPlay(SND_TAP); }
     else uiClose(now);
