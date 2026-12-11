@@ -56,7 +56,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.33.1-dev"
+#define FW_VERSION  "2.34.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -348,6 +348,8 @@ uint8_t notifN = 0;
 uint32_t notifAt = 0;
 // экрандағы қысқа жазу (Bluetooth/Wi-Fi ауыстырғанда)
 uint32_t toastUntil = 0;
+uint32_t callAnimAt = 0;               // Google шақырылған сәт: сағат/бет үстінде тарайтын сақиналар
+volatile uint32_t vcPeakRms = 0;       // жазу кезіндегі ең жоғары дыбыс деңгейі (микрофон естіп тұр ма)
 char toastTxt[44] = "";
 
 // Жауап: Serial-ға да, телефонға да (BLE) жіберіледі
@@ -617,6 +619,16 @@ void drawBrief(uint32_t now) {
   if (st > 0) { snprintf(b, sizeof(b), "%d күн қатар", st); kzDraw(canvas, KZ_S, cx, 252, b, dim565(c, 0.55f), KZ_CENTER); }
 }
 // Күй көрсеткіштері: BT/Wi-Fi нүктелері, хабарлама саны, қысқа жазу
+void callRings(Arduino_GFX *g, int cx, int cy, int maxR, uint16_t col, uint32_t now) {   // 3 сақина баяулай тарап өшеді (ease-out)
+  if (!callAnimAt || now - callAnimAt > 1500) return;
+  for (int k = 0; k < 3; k++) {
+    int32_t t = (int32_t)(now - callAnimAt) - k * 220;
+    if (t <= 0 || t > 1100) continue;
+    float p = t / 1100.0f, e = 1.0f - (1.0f - p) * (1.0f - p);
+    g->drawCircle(cx, cy, 24 + (int)(e * (maxR - 24)), dim565(col, 0.75f * (1.0f - p)));
+    g->drawCircle(cx, cy, 25 + (int)(e * (maxR - 24)), dim565(col, 0.4f * (1.0f - p)));
+  }
+}
 void drawHud(uint32_t now) {
 #if ENABLE_LINK
   if (bleEnabled) canvas->fillCircle(CANVAS_W / 2 - 10, 8, 4, phoneLink.connected ? face.colAcc : dim565(face.colAcc, 0.3f));
@@ -644,6 +656,7 @@ void drawHud(uint32_t now) {
     canvas->fillCircle(CANVAS_W - 34, CANVAS_H - 46, 17, face.colAcc);
     kzDraw(canvas, KZ_S, CANVAS_W - 34, CANVAS_H - 57, b, 0, KZ_CENTER);
   }
+  callRings(canvas, CANVAS_W / 2, CANVAS_H / 2, 130, face.colAcc, now);
   if (toastUntil > now) {
     canvas->fillRect(12, 24, CANVAS_W - 24, 36, 0);
     bool wide = kzWidth(KZ_M, toastTxt) > CANVAS_W - 40;
@@ -1348,6 +1361,7 @@ void voiceRecTask(void *) {
     vdMono(st, fr, mono, vcMicCh);
     float rms = vdRms(mono, fr);
     vcLevel = (uint32_t)rms;
+    if (vcLevel > vcPeakRms) vcPeakRms = vcLevel;
     int s = vdStep(vad, rms, fr * 1000 / 16000);
     vcSpeech = s >= 1;
     if (mode >= 4) {                                                                  // 4: шақыру сөзін күту, 5: жаттықтыру
@@ -1415,7 +1429,7 @@ int voiceStart(uint32_t now, uint8_t mode) {
   if (!vcBuf) return 3;
   vcMode = mode; vcSendStarted = false; vcNetDone = false; vcDrop = false; vcErr = 0; vcSamples = 0; vcPlayN = 0;
   vcSpeech = false; vcRecDone = false; vcStop = false; vcT0 = now;
-  wkHit = false;
+  wkHit = false; vcPeakRms = 0;
   if (mode == 5) { wkEnrollGot = 0; wkEnrollBad = 0; wkN = 0; }
   if (mode != 1 && mode != 4) {
     uiCloseOverlays();
@@ -1488,7 +1502,7 @@ void drawVoice(uint32_t now) {
     canvas->fillCircle(cx, cy, 36 + (int)(lv * 44), dim565(c, 0.22f));
     canvas->fillCircle(cx, cy, 30, c);
     canvas->drawCircle(cx, cy, 92 + (int)((now / 50) % 8), dim565(c, 0.3f));
-    if (vcMode == 5) { char b[40]; snprintf(b, sizeof(b), "Сөзді айт: %d/%d", (int)wkEnrollGot, WK_TPL); kzDraw(canvas, KZ_M, cx, 220, b, UI_WHITE, KZ_CENTER); }
+    if (vcMode == 5) { char b[40]; snprintf(b, sizeof(b), "Сөзді айт: %d/%d", (int)wkEnrollGot, WK_TPL); kzDraw(canvas, KZ_M, cx, 220, b, UI_WHITE, KZ_CENTER); if (now - vcT0 > 4000 && vcPeakRms < 60) kzDraw(canvas, KZ_S, cx, 250, "Дыбыс жоқ: микрофон", UI_ORANGE, KZ_CENTER); }
     else kzDraw(canvas, KZ_M, cx, 220, vcSpeech ? "Тыңдап тұрмын" : "Айта бер", UI_WHITE, KZ_CENTER);
   } else {
     for (int k = 0; k < 3; k++) {
@@ -1500,9 +1514,11 @@ void drawVoice(uint32_t now) {
 }
 // Телефондағы Google көмекшісін шақыру (Bluetooth пернесі) немесе Pip серверіне сөйлесу
 bool assistTry(uint32_t now) {                       // дауыс/шақыру сөзі: үнсіз, сәтсіз болса тек тост
-  bool ok = phoneLink.voiceKey();
+  phoneLink.voiceKey();
+  bool ok = phoneLink.conns > 0;                         // қосылым бар болса, перне жіберілді (жазылым белгісі сенімсіз)
   face.setMood(ok ? M_CURIOUS : M_SAD, 2500, now);
-  showToast(ok ? "Google шақырылды" : (phoneLink.conns ? "Жіберілді: ашылмаса қайта жұптас" : "Телефон жұптасқан жоқ"), now);
+  if (ok) callAnimAt = now;
+  showToast(ok ? "Google шақырылды" : "Телефон жұптасқан жоқ", now);
   reply.printf("EVT phone %d\n", (int)ok);
   return ok;
 }
@@ -1511,8 +1527,7 @@ void assistGo(uint32_t now) {
     if (assistTry(now)) return;
     // Жұптасу көмекшісі: нақты қай жерде тұрғанын айтады
     char b[200];                                      // карточка мәтіні ≤ 199 байт (қазақ әрпі = 2 байт)
-    if (phoneLink.conns) snprintf(b, sizeof(b), "Телефон Pip-ті қоспаған. Телефоннан «EyePet» ұмыт та, Bluetooth баптауынан қайта жұптас.");
-    else snprintf(b, sizeof(b), "Баптау → Bluetooth → «EyePet» → Жұптасу. Содан кейін Google-ды қайта бас.");
+    snprintf(b, sizeof(b), "Баптау → Bluetooth → «EyePet» → Жұптасу. Содан кейін Google-ды қайта бас.");
     pushCard("Телефонмен жұптас", b, face.colAcc, 20, now);
     return;
   }
@@ -1536,7 +1551,7 @@ void wakeClear() {
 }
 void wakeFinishEnroll(uint32_t now) {
   int n = wkEnrollGot;
-  if (n < 3) { showToast("Жаттықтыру тоқтады", now); wakeLoad(); return; }
+  if (n < 3) { showToast(vcPeakRms < 150 ? "Микрофон естімейді" : "Сөз анық емес: қайта айт", now); reply.printf("EVT wake enroll fail peak=%u\n", (unsigned)vcPeakRms); wakeLoad(); return; }
   float ratio = 1;
   int w = wkWorstTemplate(wkTpl, wkLen, n, &ratio);
   if (n > 3 && ratio > 1.8f) {                                  // басқаларынан тым алыс жазбаны тастаймыз
@@ -2251,7 +2266,7 @@ void handleLine(String line, uint32_t now) {
     bool ok = phoneLink.voiceKey();
     reply.printf("OK phone key=%d conns=%d notify=%d hid=%d\n", (int)ok, (int)phoneLink.conns, (int)phoneLink.hidReady(), (int)pkeyOn);
   } else if (line == "wake") {
-    reply.printf("OK wake mode=%d n=%d thr=%.2f scale=%.2f last=%.2f debug=%d busy=%d\n", (int)wkMode, (int)wkN, wkThr, wkScale, wkLastD, (int)wkDebug, (int)vcState);
+    reply.printf("OK wake mode=%d n=%d thr=%.2f scale=%.2f last=%.2f debug=%d busy=%d peak=%u\n", (int)wkMode, (int)wkN, wkThr, wkScale, wkLastD, (int)wkDebug, (int)vcState, (unsigned)vcPeakRms);
   } else if (line == "wake enroll") {
     int r = voiceBegin(now, 5);
     if (!r) showToast("Сөзді 5 рет айт", now);
@@ -2728,6 +2743,7 @@ bool drawClockView(uint32_t now) {
     kzDraw(bigCanvas, KZ_S, 233, 396, cb, charging ? CF_RGB(141, 255, 194) : dim565(face.colAcc, 0.7f), KZ_CENTER);
   }
   if (clockMsgUntil > now) kzDraw(bigCanvas, KZ_S, 233, 388, clockMsg, dim565(face.colAcc, 0.8f), KZ_CENTER);
+  callRings(bigCanvas, 233, 233, 215, UI_ORANGE, now);
   if (toastUntil > now) kzDraw(bigCanvas, KZ_M, 233, 70, toastTxt, UI_ORANGE, KZ_CENTER);                    // еске салғыш/хабар сағатта да көрінеді
   if (notifN) {                                                                                           // хабарлама белгісі
     char nb[4]; snprintf(nb, sizeof(nb), "%d", (int)notifN);
