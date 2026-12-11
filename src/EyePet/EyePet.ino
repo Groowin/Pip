@@ -56,7 +56,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.35.0-dev"
+#define FW_VERSION  "2.35.1-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -944,7 +944,7 @@ volatile uint32_t vcSamples = 0, vcLevel = 0, vcPlayN = 0;
 volatile int8_t vcErr = 0;
 uint8_t vcMode = 0;                     // 0 батырма, 1 қолсыз тыңдау (сервер «Пип» деп айтылғанын тексереді), 2 мәтін, 3 микрофон сынағы
 bool vcSendStarted = false, vcTts = true, vcListen = false;
-uint8_t vcMicCh = 2, vcGain = 6;        // арна: 0 сол, 1 оң, 2 екеуі; күшейту: 0..14 (х3 дБ)
+uint8_t vcMicCh = 2, vcGain = 10;        // арна: 0 сол, 1 оң, 2 екеуі; күшейту: 0..14 (х3 дБ)
 uint32_t vcT0 = 0, vcLastEnd = 0, vcLastSend = 0, vcDbgSeen = 0;
 uint8_t vcEnrollSeen = 0, vcBadSeen = 0;
 char vcUrl[160] = "", vcKey[72] = "", vcAskText[160] = "", vcText[320] = "", vcCmds[304] = "", vcErrMsg[64] = "";
@@ -955,7 +955,7 @@ int8_t vcPending = -1;                  // фондық тыңдау тоқта�
 int16_t wkTpl[WK_TPL][WK_MAXF * WK_NC];
 uint8_t wkLen[WK_TPL], wkN = 0, wkMode = 0;       // wkMode: 0 өшірулі, 1 тек зарядта, 2 әрдайым
 float wkThr = 0, wkScale = 1.0f;
-#define WK_SLACK 1.35f                  // тірі сөйлеу жаттықтыру жазбасынан әрдайым алысырақ: шекке қор
+#define WK_SLACK 1.6f                  // тірі сөйлеу жаттықтыру жазбасынан әрдайым алысырақ: шекке қор
 volatile bool wkHit = false;
 volatile uint8_t wkEnrollGot = 0, wkEnrollBad = 0;
 volatile uint32_t wkEvalN = 0;
@@ -1607,7 +1607,7 @@ void voiceTick(uint32_t now) {
   if (vcState == 1) {
     if (vcMode == 4) {
       if (!(wkMode && wkN && (wkMode == 2 || charging || usbIn)) || gameOn || ringing) vcStop = true;
-      if (wkDebug && wkEvalN != vcDbgSeen) { vcDbgSeen = wkEvalN; reply.printf("EVT wake d=%.2f thr=%.2f n=%d\n", wkLastD, wkThr * wkScale * WK_SLACK, (int)wkN); }
+      if (wkDebug && wkEvalN != vcDbgSeen) { vcDbgSeen = wkEvalN; { char tb[40]; snprintf(tb, sizeof(tb), "Эдит? %.2f / %.2f", wkLastD, wkThr * wkScale * WK_SLACK); showToast(tb, now); } reply.printf("EVT wake d=%.2f thr=%.2f n=%d\n", wkLastD, wkThr * wkScale * WK_SLACK, (int)wkN); }
     } else if (vcMode == 5) {
       lastAct = now;
       if (wkEnrollGot != vcEnrollSeen) { vcEnrollSeen = wkEnrollGot; soundPlay(SND_TAP); }
@@ -1889,7 +1889,7 @@ void loadSettings() {
   homeMode = prefs.getUChar("home", 0) % 2;
   dockMode = prefs.getUChar("dock", 1) % 2;
   { pkeyOn = prefs.getBool("pkey", true); phoneLink.hidWanted = pkeyOn; wkMode = prefs.getUChar("wkm", 0); wkScale = prefs.getFloat("wks", 1.0f); wakeLoad(); }
-  { String vu = prefs.getString("vurl", ""), vk = prefs.getString("vkey", ""); strlcpy(vcUrl, vu.c_str(), sizeof(vcUrl)); strlcpy(vcKey, vk.c_str(), sizeof(vcKey)); vcTts = prefs.getBool("vtts", true); vcListen = prefs.getBool("vlis", false); vcMicCh = prefs.getUChar("mch", 2); vcGain = prefs.getUChar("mgn", 6); }
+  { String vu = prefs.getString("vurl", ""), vk = prefs.getString("vkey", ""); strlcpy(vcUrl, vu.c_str(), sizeof(vcUrl)); strlcpy(vcKey, vk.c_str(), sizeof(vcKey)); vcTts = prefs.getBool("vtts", true); vcListen = prefs.getBool("vlis", false); vcMicCh = prefs.getUChar("mch", 2); vcGain = prefs.getUChar("mgn", 10); }
   { String ic = prefs.getString("ics", ""); strlcpy(icsUrl, ic.c_str(), sizeof(icsUrl)); ratesOn = prefs.getBool("rts", false); calMornDay = prefs.getUInt("calmd", 0); }
   { String nt = prefs.getString("nft", ""); strlcpy(ntfyTopic, nt.c_str(), sizeof(ntfyTopic)); ntfySince = prefs.getUInt("nfs", 0); }
   tiltXs = prefs.getUChar("tsx", 1) ? 1.0f : -1.0f;

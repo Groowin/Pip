@@ -52,7 +52,7 @@ static inline int vdStep(VdVad &v, float rms, int ms) {
     v.calib++;
     return v.state;
   }
-  float thr = v.floor * 3.0f + 60.0f;
+  float thr = v.floor * 2.5f + 25.0f;      // әлсіз микрофонда да сөйлеуді таниды
   bool loud = rms > thr;
   if (v.state == 0) {
     if (loud) { v.speechMs += ms; if (v.speechMs >= 96) { v.state = 1; v.silMs = 0; } }
