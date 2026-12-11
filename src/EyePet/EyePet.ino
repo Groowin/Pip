@@ -56,7 +56,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.34.0-dev"
+#define FW_VERSION  "2.35.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -666,7 +666,7 @@ void drawHud(uint32_t now) {
 
 // ---------- Pip API: сырттан келетін карточка (card), toast, mood ----------
 uint32_t cardUntil = 0, cardStart = 0;
-bool cardActive = false;
+bool cardActive = false, cardListen = false;   // cardListen: Google тыңдап тұр (тарайтын сақиналар)
 char cardTitle[64] = "", cardBody[200] = "";
 uint16_t cardCol = 0;
 bool cardColor(const String &v, uint16_t &out) {
@@ -737,14 +737,38 @@ void drawPushCard(uint32_t now) {
   canvas->fillRoundRect(cx - 24, 78, 48, 3, 1, c);
   static char ln[6][72];
   int n = cardWrap(cardBody, ln, 6, CANVAS_W - 56);
-  int y0 = 100 + (6 - n) * 6;
-  for (int i = 0; i < n; i++) kzDraw(canvas, KZ_S, cx, y0 + i * 26, ln[i], 0xFFFF, KZ_CENTER);
+  if (cardListen) {                                    // Google тыңдап тұр: үш сақина кезекпен тарап тұрады
+    for (int k = 0; k < 3; k++) {
+      uint32_t ph = (now + (uint32_t)k * 600) % 1800;
+      float p = ph / 1800.0f, e = 1.0f - (1.0f - p) * (1.0f - p);
+      canvas->drawCircle(cx, 148, 14 + (int)(e * 48), dim565(c, 0.8f * (1.0f - p)));
+      canvas->drawCircle(cx, 148, 15 + (int)(e * 48), dim565(c, 0.4f * (1.0f - p)));
+    }
+    canvas->fillCircle(cx, 148, 12 + (int)(2.5f * sinf(now / 180.0f)), c);
+  }
+  int y0 = cardListen ? 238 : 100 + (6 - n) * 6;
+  int totalCh = 0;
+  for (int i = 0; i < n; i++) for (const char *q = ln[i]; *q;) { kzNext(q); totalCh++; }
+  uint32_t tt = cardUntil - cardStart, e0 = now - cardStart;
+  uint32_t per = totalCh ? (uint32_t)((tt * 40UL / 100UL) / totalCh) : 34; if (per > 34) per = 34; if (per < 8) per = 8;
+  int vis = e0 > 250 ? (int)((e0 - 250) / per) : 0;     // жазылып шығу: әр таңба кезекпен
+  for (int i = 0; i < n; i++) {
+    char part[72]; size_t pl = 0; int take = 0;
+    const char *q = ln[i];
+    while (*q && take < vis) { const char *c0 = q; kzNext(q); size_t cl = (size_t)(q - c0); memcpy(part + pl, c0, cl); pl += cl; take++; }
+    part[pl] = 0;
+    vis -= take;
+    int x0 = cx - kzWidth(KZ_S, ln[i]) / 2;            // қатар енін толық мәтінмен есептейміз: жазғанда секірмейді
+    if (pl) kzDraw(canvas, KZ_S, x0, y0 + i * 26, part, 0xFFFF, KZ_LEFT);
+    if (*q) break;                                     // қатар әлі жазылып жатыр: келесілері кейін
+  }
   uint32_t tot = cardUntil - cardStart, el = now - cardStart;
   int bw = tot ? (int)(140UL * (tot > el ? tot - el : 0) / tot) : 0;
   canvas->fillRoundRect(cx - 70, CANVAS_H - 22, 140, 3, 1, dim565(c, 0.2f));
   if (bw > 2) canvas->fillRoundRect(cx - 70, CANVAS_H - 22, bw, 3, 1, c);
 }
 void pushCard(const char *title, const char *body, uint16_t col, int sec, uint32_t now) {
+  cardListen = false;
   u8cpy(cardTitle, title, sizeof(cardTitle));
   u8cpy(cardBody, body, sizeof(cardBody));
   cardCol = col;
@@ -1517,8 +1541,8 @@ bool assistTry(uint32_t now) {                       // дауыс/шақыру 
   phoneLink.voiceKey();
   bool ok = phoneLink.conns > 0;                         // қосылым бар болса, перне жіберілді (жазылым белгісі сенімсіз)
   face.setMood(ok ? M_CURIOUS : M_SAD, 2500, now);
-  if (ok) callAnimAt = now;
-  showToast(ok ? "Google шақырылды" : "Телефон жұптасқан жоқ", now);
+  if (ok) { pushCard("Google", "Телефонға сөйле", 0, 12, now); cardListen = true; }   // басты бетке қайтпай, тыңдау экраны
+  else showToast("Телефон жұптасқан жоқ", now);
   reply.printf("EVT phone %d\n", (int)ok);
   return ok;
 }
