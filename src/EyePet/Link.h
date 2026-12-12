@@ -70,6 +70,8 @@ class Link : public BLEServerCallbacks, public BLECharacteristicCallbacks {
       BLEAdvertising *adv = server->getAdvertising();
       adv->addServiceUUID(LINK_SVC);
       adv->setScanResponse(true);
+      adv->setMinInterval(0x20); adv->setMaxInterval(0x30);                  // жылдам жарнама (20-30 мс): жұптасқан телефон тез тауып қосылады
+      adv->setMinPreferred(0x06); adv->setMaxPreferred(0x12);
       if (hidWanted) {
         hid = new BLEHIDDevice(server);
         hidInput = hid->inputReport(1);

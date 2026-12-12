@@ -57,7 +57,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.36.0-dev"
+#define FW_VERSION  "2.36.1-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -667,7 +667,7 @@ void drawHud(uint32_t now) {
 
 // ---------- Pip API: сырттан келетін карточка (card), toast, mood ----------
 uint32_t cardUntil = 0, cardStart = 0;
-bool cardActive = false, cardListen = false;   // cardListen: Google тыңдап тұр (тарайтын сақиналар)
+bool cardActive = false, cardListen = false, cardQuiet = false;   // cardListen: Google тыңдап тұр (тарайтын сақиналар)
 char cardTitle[64] = "", cardBody[200] = "";
 uint16_t cardCol = 0;
 bool cardColor(const String &v, uint16_t &out) {
@@ -780,7 +780,8 @@ void pushCard(const char *title, const char *body, uint16_t col, int sec, uint32
   if (uiPage != UI_FACE) uiClose(now);
   cardStart = now; cardUntil = now + (uint32_t)sec * 1000UL; cardActive = true;
   screenWake(now);
-  soundPlay(SND_NOTIF);
+  if (!cardQuiet) soundPlay(SND_NOTIF);                 // Google тыңдап тұрғанда Pip дыбыс шығармайды: телефон микрофоны естіп алады
+  cardQuiet = false;
 }
 bool moodByName(const String &n, Mood &m) {
   static const char *N[M_COUNT] = {"normal", "happy", "sleepy", "surprised", "sad", "dizzy", "yawn", "angry", "curious", "love", "think", "laugh", "scared"};
@@ -957,7 +958,7 @@ int8_t vcPending = -1;                  // фондық тыңдау тоқта�
 int16_t wkTpl[WK_TPL][WK_MAXF * WK_NC];
 uint8_t wkLen[WK_TPL], wkN = 0, wkMode = 0;       // wkMode: 0 өшірулі, 1 тек зарядта, 2 әрдайым
 float wkThr = 0, wkScale = 1.0f;
-#define WK_SLACK 1.6f                  // тірі сөйлеу жаттықтыру жазбасынан әрдайым алысырақ: шекке қор
+#define WK_SLACK 1.3f                  // тірі сөйлеу жаттықтыру жазбасынан әрдайым алысырақ: шекке қор
 volatile bool wkHit = false;
 volatile uint8_t wkEnrollGot = 0, wkEnrollBad = 0;
 volatile uint32_t wkEvalN = 0;
@@ -1400,10 +1401,11 @@ void voiceRecTask(void *) {
         int nfr = (discard || over) ? 0 : wkFeatures(vcBuf, (int)pos, fv);
         if (mode == 4) {
           if (nfr > 0 && wkN) {
-            float m = 1e9f;
-            for (int t = 0; t < wkN; t++) { float d = wkDtw(fv, nfr, wkTpl[t], wkLen[t]); if (d < m) m = d; }
+            float m = 1e9f, lim = wkThr * wkScale * WK_SLACK;
+            int close = 0, need = wkN >= 4 ? 2 : 1;          // кемі 2 үлгіге жақын болса ғана: кездейсоқ басқа сөз шақырмайды
+            for (int t = 0; t < wkN; t++) { float d = wkDtw(fv, nfr, wkTpl[t], wkLen[t]); if (d < m) m = d; if (d < lim) close++; }
             wkLastD = m; wkEvalN++;
-            if (m < wkThr * wkScale * WK_SLACK) { wkHit = true; break; }
+            if (close >= need) { wkHit = true; break; }
           }
         } else {
           if (nfr > 0 && wkEnrollGot < WK_TPL) { memcpy(wkTpl[wkEnrollGot], fv, (size_t)nfr * WK_NC * 2); wkLen[wkEnrollGot] = (uint8_t)nfr; wkEnrollGot++; }
@@ -1543,7 +1545,7 @@ bool assistTry(uint32_t now) {                       // дауыс/шақыру 
   phoneLink.voiceKey();
   bool ok = phoneLink.conns > 0;                         // қосылым бар болса, перне жіберілді (жазылым белгісі сенімсіз)
   face.setMood(ok ? M_CURIOUS : M_SAD, 2500, now);
-  if (ok) { pushCard("Google", "Телефонға сөйле", 0, 60, now); cardListen = true; }   // басты бетке қайтпай, тыңдау экраны
+  if (ok) { cardQuiet = true; pushCard("Google", "Қазір сөйле\nҚайта шақыру: бас", 0, 60, now); cardListen = true; }   // басты бетке қайтпай, тыңдау экраны
   else showToast("Телефон жұптасқан жоқ", now);
   reply.printf("EVT phone %d\n", (int)ok);
   return ok;
@@ -2554,7 +2556,7 @@ void onTouch(uint32_t now, int x, int y) {
   if (statsUntil > now) { statsUntil = 0; return; }
   if (weatherUntil > now) { weatherUntil = 0; return; }
   if (briefUntil > now) { briefUntil = 0; return; }
-  if (cardUntil > now) { cardUntil = 0; return; }
+  if (cardUntil > now) { if (cardListen) { assistTry(now); return; } cardUntil = 0; return; }   // Google экраны: бассаң қайта шақырады, свайп жабады
   if (qrUntil > now) { qrUntil = 0; return; }
   if (clockBrowseUntil > now) { clockBrowseUntil = 0; soundPlay(SND_TAP); return; }               // «Сағат» қолданбасынан шығу
   if ((homeMode == 1 || dockActive()) && peekUntil <= now && fullClockNow(now)) {                                    // басты бет сағат: бассаң Pip шығады
