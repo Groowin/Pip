@@ -446,12 +446,24 @@ void uiTransition(uint32_t now) {
   if (!trA || !trB) return;                       // жад жоқ: ауысусыз
   uint16_t *fb = (uint16_t *)canvas->getFramebuffer();
   memcpy(trA, fb, n * 2);
-  const int STEPS = 9;
-  if (uiPage == UI_FACE) {                        // бетке оралу: баяу сөну
-    for (int s = 1; s <= STEPS; s++) {
-      float k = 1.0f - (float)s / STEPS;
-      for (size_t i = 0; i < n; i++) { uint16_t p = trA[i]; fb[i] = p ? dim565(p, k) : 0; }
+  const int STEPS = MO_STEPS;
+  if (uiPage == UI_FACE) {                        // бетке оралу
+    for (int s = 1; s <= 4; s++) {                // ескі бет баяу сөнеді
+      int f256 = (int)(256.0f * (1.0f - (float)s / 4));
+      for (size_t i = 0; i < n; i++) fb[i] = moDim(trA[i], f256);
       canvas->flush();
+    }
+    if (!fullClockNow(now)) {                     // Pip қайта келеді: кішкентайдан үлкейіп, жарықтанып
+      face.update(now);
+      canvas->fillScreen(0);
+      face.draw(canvas, CANVAS_X, CANVAS_Y);
+      memcpy(trB, fb, n * 2);
+      for (int s = 1; s <= MO_STEPS; s++) {
+        float e = moEase((float)s / MO_STEPS);
+        moZoom(fb, trB, CANVAS_W, CANVAS_H, 0.78f + 0.22f * e, e);
+        canvas->flush();
+      }
+      memcpy(fb, trB, n * 2);
     }
     return;
   }
@@ -461,7 +473,7 @@ void uiTransition(uint32_t now) {
   if (now - uiSwAt < 400) { vx = uiSwVx; vy = uiSwVy; }
   if (!vx && !vy) vx = key > prev ? -1 : 1;       // терең бет оңнан кіреді, артқа - солдан
   for (int s = 1; s <= STEPS; s++) {
-    float t = (float)s / STEPS, e = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);   // ease-out cubic
+    float t = (float)s / STEPS, e = moEase(t);   // бірыңғай қозғалыс заңы (Motion.h)
     int ax = (int)(vx * CANVAS_W * e), ay = (int)(vy * CANVAS_H * e);
     memset(fb, 0, n * 2);
     trBlit(fb, trA, ax, ay);

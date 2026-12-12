@@ -35,6 +35,7 @@
 #include "Life.h"
 #include "Sound.h"
 #include "Ui.h"
+#include "Motion.h"
 
 // ================= БАПТАУЛАР =================
 #define BRIGHT_NORMAL   120      // экран жарықтығы 0..255 (азырақ = аккумулятор ұзағырақ)
@@ -56,7 +57,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.35.2-dev"
+#define FW_VERSION  "2.36.0-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -624,7 +625,7 @@ void callRings(Arduino_GFX *g, int cx, int cy, int maxR, uint16_t col, uint32_t 
   for (int k = 0; k < 3; k++) {
     int32_t t = (int32_t)(now - callAnimAt) - k * 220;
     if (t <= 0 || t > 1100) continue;
-    float p = t / 1100.0f, e = 1.0f - (1.0f - p) * (1.0f - p);
+    float p = t / 1100.0f, e = moEase(p);
     g->drawCircle(cx, cy, 24 + (int)(e * (maxR - 24)), dim565(col, 0.75f * (1.0f - p)));
     g->drawCircle(cx, cy, 25 + (int)(e * (maxR - 24)), dim565(col, 0.4f * (1.0f - p)));
   }
@@ -740,7 +741,7 @@ void drawPushCard(uint32_t now) {
   if (cardListen) {                                    // Google тыңдап тұр: үш сақина кезекпен тарап тұрады
     for (int k = 0; k < 3; k++) {
       uint32_t ph = (now + (uint32_t)k * 600) % 1800;
-      float p = ph / 1800.0f, e = 1.0f - (1.0f - p) * (1.0f - p);
+      float p = ph / 1800.0f, e = moEase(p);
       canvas->drawCircle(cx, 148, 14 + (int)(e * 48), dim565(c, 0.8f * (1.0f - p)));
       canvas->drawCircle(cx, 148, 15 + (int)(e * 48), dim565(c, 0.4f * (1.0f - p)));
     }
@@ -766,6 +767,7 @@ void drawPushCard(uint32_t now) {
   int bw = tot ? (int)(140UL * (tot > el ? tot - el : 0) / tot) : 0;
   canvas->fillRoundRect(cx - 70, CANVAS_H - 22, 140, 3, 1, dim565(c, 0.2f));
   if (bw > 2) canvas->fillRoundRect(cx - 70, CANVAS_H - 22, bw, 3, 1, c);
+  if (el < 260) moFade((uint16_t *)canvas->getFramebuffer(), (size_t)CANVAS_W * CANVAS_H, moEase(el / 260.0f));   // карточка жұмсақ пайда болады
 }
 void pushCard(const char *title, const char *body, uint16_t col, int sec, uint32_t now) {
   cardListen = false;
