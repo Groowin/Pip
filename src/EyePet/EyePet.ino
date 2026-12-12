@@ -56,7 +56,7 @@
 #define ENABLE_LINK 1
 // ==============================================
 
-#define FW_VERSION  "2.35.1-dev"
+#define FW_VERSION  "2.35.2-dev"
 #define NAME_MAXW   280          // аты-жөн суретінің ең үлкен ені (пиксель)
 #define NAME_MAXH   40           // биіктігі
 
@@ -1541,7 +1541,7 @@ bool assistTry(uint32_t now) {                       // дауыс/шақыру 
   phoneLink.voiceKey();
   bool ok = phoneLink.conns > 0;                         // қосылым бар болса, перне жіберілді (жазылым белгісі сенімсіз)
   face.setMood(ok ? M_CURIOUS : M_SAD, 2500, now);
-  if (ok) { pushCard("Google", "Телефонға сөйле", 0, 12, now); cardListen = true; }   // басты бетке қайтпай, тыңдау экраны
+  if (ok) { pushCard("Google", "Телефонға сөйле", 0, 60, now); cardListen = true; }   // басты бетке қайтпай, тыңдау экраны
   else showToast("Телефон жұптасқан жоқ", now);
   reply.printf("EVT phone %d\n", (int)ok);
   return ok;
